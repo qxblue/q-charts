@@ -34,15 +34,48 @@ body.draw #dt{display:flex}
 #dt button.on{background:var(--acc)}
 #dt svg{width:20px;height:20px;stroke:currentColor;fill:none;stroke-width:1.6;stroke-linecap:round;stroke-linejoin:round}
 #dt .sep{height:1px;background:var(--line);margin:2px 4px}
-#dp{position:fixed;z-index:10;top:calc(env(safe-area-inset-top,0px) + 46px);left:calc(env(safe-area-inset-left,0px) + 58px);display:none;flex-direction:column;gap:5px;background:rgba(11,13,16,.94);border:1px solid var(--line);border-radius:10px;padding:6px;max-width:calc(100vw - 70px)}
+/* TradingView-style floating toolbar, popups and settings dialog */
+#dp{position:fixed;z-index:12;display:none;gap:2px;align-items:center;background:#16191e;border:1px solid #2c3138;border-radius:8px;padding:3px;box-shadow:0 4px 16px rgba(0,0,0,.6)}
 #dp.show{display:flex}
-#dp .r{display:flex;flex-wrap:wrap;gap:4px;align-items:center}
-#dp button{height:28px;min-width:28px;padding:0 6px;font-size:12px;border-radius:6px;display:flex;align-items:center;justify-content:center}
-#dp .sw{width:24px;min-width:24px;height:24px;padding:0;border-radius:50%;border:2px solid transparent}
-#dp .sw.on{border-color:#fff}
-#dp svg{width:22px;height:12px;stroke:currentColor;fill:none;stroke-linecap:round}
-#dp .lbl{color:var(--mute);font-size:11px;margin-right:2px}
-#dp .gap{width:6px}
+#dp button{height:30px;min-width:30px;padding:0 6px;border:0;border-radius:6px;background:transparent;display:flex;align-items:center;justify-content:center;gap:4px;font-size:12px}
+#dp button:hover,#pop .list button:hover{background:#252a31}
+#dp .chip{width:16px;height:16px;border-radius:4px;border:1px solid rgba(255,255,255,.35)}
+#dp svg,#pop svg{width:22px;height:12px;stroke:currentColor;fill:none;stroke-linecap:round;stroke-width:1.6}
+#dp .vs{width:1px;height:20px;background:#2c3138;margin:0 2px}
+#pop{position:fixed;z-index:45;display:none;background:#16191e;border:1px solid #2c3138;border-radius:8px;padding:6px;box-shadow:0 6px 20px rgba(0,0,0,.7)}
+#pop.show{display:block}
+#pop .ttl{font-size:11px;letter-spacing:.08em;text-transform:uppercase;color:var(--mute);padding:2px 8px 6px}
+#pop .grid{display:grid;grid-template-columns:repeat(8,22px);gap:5px}
+#pop .sw{width:22px;height:22px;padding:0;border-radius:4px;border:2px solid transparent}
+#pop .sw.on{border-color:#fff}
+#pop .list{display:grid;gap:2px;min-width:130px}
+#pop .list button{display:flex;align-items:center;gap:8px;border:0;background:transparent;padding:7px 8px;text-align:left;font-size:13px;border-radius:6px;font-weight:400;color:var(--tx)}
+#pop .list button.on{background:#252a31;color:var(--acc)}
+#pop .list .ck{width:14px;color:var(--acc)}
+#pop .crow{display:flex;align-items:center;gap:8px;margin-top:8px;font-size:12px;color:var(--mute)}
+#pop input[type=color]{width:44px;height:24px;padding:0;border:1px solid var(--line);background:#000}
+#fx{pointer-events:auto;margin-left:6px;padding:2px 9px;font-size:14px;font-style:italic;font-weight:600;border-radius:6px;background:rgba(0,0,0,.6);vertical-align:2px;text-shadow:none;font-family:Georgia,serif}
+.leg{position:absolute;z-index:4;display:flex;flex-direction:column;gap:2px;font-size:12px;pointer-events:none;white-space:nowrap}
+.leg .it{display:flex;align-items:center;gap:6px;padding:1px 5px;border-radius:5px;pointer-events:auto;width:max-content;cursor:default}
+.leg .it:hover{background:rgba(22,25,30,.92);box-shadow:0 0 0 1px #2c3138}
+.leg .nm{color:var(--tx)}
+.leg .v{font-variant-numeric:tabular-nums}
+.leg .it.off .nm,.leg .it.off .v{opacity:.4}
+.leg button{border:0;background:transparent;padding:0 3px;height:20px;font-size:13px;color:var(--mute);opacity:0;border-radius:4px}
+.leg button:hover{color:var(--tx);background:#252a31}
+.leg .it:hover button{opacity:1}
+@media (hover:none){.leg button{opacity:.85}}
+.sd{width:min(420px,100%)}
+.xb{border:0;background:transparent;font-size:16px;padding:4px 8px}
+#itabs{display:flex;gap:2px;border-bottom:1px solid var(--line);margin-top:10px}
+#itabs button{border:0;border-bottom:2px solid transparent;border-radius:0;background:transparent;padding:7px 10px;font-size:13px;color:var(--mute);font-weight:400}
+#itabs button.on{color:var(--tx);border-bottom-color:var(--acc);background:transparent;font-weight:600}
+.foot{display:flex;gap:6px;margin-top:14px}
+.foot span{flex:1}
+.foot button{padding:6px 14px;font-size:13px}
+#ifm .tfl{grid-column:1/-1;display:grid;grid-template-columns:repeat(4,1fr);gap:8px}
+#ifm .tfl label{display:flex;gap:6px;align-items:center}
+#ifm .cbtn{height:28px;width:56px;border-radius:6px;border:1px solid rgba(255,255,255,.3);padding:0}
 #as{position:absolute;z-index:3;padding:2px 8px;font-size:12px;border-radius:6px;opacity:.85}
 #side{position:fixed;z-index:20;top:0;bottom:0;left:0;width:min(320px,88vw);background:var(--panel);border-right:1px solid var(--line);display:flex;flex-direction:column;padding:calc(env(safe-area-inset-top,0px) + 58px) 12px calc(env(safe-area-inset-bottom,0px) + 12px);transform:translateX(-100%);transition:transform .2s}
 body.open #side{transform:none}
@@ -72,11 +105,7 @@ body.dlg #modal,body.idlg #imodal{display:flex}
 .mp{background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:16px;width:min(380px,100%);max-height:100%;overflow-y:auto}
 .mp .top{display:flex;justify-content:space-between;align-items:center}
 .mp .col{display:grid;gap:6px}
-#inds{display:grid;gap:4px}
-#inds .ir{display:flex;gap:4px}
-#inds .ir button:first-child{flex:1;text-align:left;font-weight:400}
-#inds .ir button:last-child{width:44px;padding:0}
-#ifm{display:grid;grid-template-columns:1fr 130px;gap:6px 10px;align-items:center;margin-top:10px;font-size:14px}
+#ifm{display:grid;grid-template-columns:1fr 140px;gap:8px 10px;align-items:center;margin-top:12px;font-size:14px;min-height:120px;align-content:start}
 #ifm input,#ifm select{font:inherit;font-size:14px;color:var(--tx);background:#000;border:1px solid var(--line);border-radius:6px;padding:4px 6px;width:100%}
 #ifm input[type=checkbox]{width:20px;height:20px;justify-self:start;accent-color:var(--acc)}
 #ifm input[type=color]{height:30px;padding:2px}
@@ -86,7 +115,7 @@ body.dlg #modal,body.idlg #imodal{display:flex}
 <main id="chart"></main>
 <button id="mb" aria-label="Menu">&#9776;</button>
 <button id="db" aria-label="Drawing tools" title="Drawing tools (D)">&#9998;</button>
-<div id="hud"><b id="nm"></b><span id="px"></span><span id="chg"></span><select id="htf" aria-label="Timeframe"></select></div>
+<div id="hud"><b id="nm"></b><span id="px"></span><span id="chg"></span><select id="htf" aria-label="Timeframe"></select><button id="fx" title="Indicators">&#402;x</button></div>
 <div id="dt">
   <button data-tool="cursor" title="Cursor / select (Esc)"><svg viewBox="0 0 20 20"><path d="M5 3l10 6-4.5 1.2L13 16l-2 1-2.5-5.6L5 14z"/></svg></button>
   <button data-tool="trend" title="Trend line (T)"><svg viewBox="0 0 20 20"><path d="M4 16L16 4"/><circle cx="4" cy="16" r="1.8"/><circle cx="16" cy="4" r="1.8"/></svg></button>
@@ -103,24 +132,28 @@ body.dlg #modal,body.idlg #imodal{display:flex}
   <button id="dclr" title="Remove all drawings on this symbol"><svg viewBox="0 0 20 20"><path d="M5 5l10 10M15 5L5 15"/></svg></button>
 </div>
 <div id="dp">
-  <div class="r" id="dpc"></div>
-  <div class="r" id="dps"></div>
-  <div class="r" id="dpt"><span class="lbl">Show on</span></div>
+  <button id="dpc" title="Colour"><span class="chip"></span></button>
+  <button id="dpw" title="Line width"><svg viewBox="0 0 22 12"><path d="M2 6h18" stroke-width="2"/></svg><span></span></button>
+  <button id="dps" title="Line style"></button>
+  <span class="vs"></span>
+  <button id="dpg" title="Settings (double-click the drawing)"><svg viewBox="0 0 20 20" style="width:18px;height:18px"><circle cx="10" cy="10" r="2.6"/><path d="M10 2.5v2.2M10 15.3v2.2M2.5 10h2.2M15.3 10h2.2M4.7 4.7l1.6 1.6M13.7 13.7l1.6 1.6M4.7 15.3l1.6-1.6M13.7 6.3l1.6-1.6"/></svg></button>
+  <button id="dpx" title="Delete (Del)"><svg viewBox="0 0 20 20" style="width:18px;height:18px"><path d="M4 6h12M8 6V4h4v2M6 6l1 10h6l1-10"/></svg></button>
 </div>
+<div id="pop"></div>
 <aside id="side">
   <div id="sc">
     <h3>Timeframe</h3><div id="tfs"></div>
     <div id="cts"><button data-ct="candle">Candles</button><button data-ct="line">Line</button></div>
     <h3 class="hrow"><span>Symbols, 1D close</span><span class="hh">hold &amp; drag to reorder</span></h3><div id="syms"></div>
-    <h3>Indicators</h3><div id="inds"></div>
   </div>
   <div id="sb"><p id="st"></p><div class="row"><button id="rf">Refresh</button><button id="sg">Settings</button></div></div>
 </aside>
-<div id="imodal"><div class="mp">
-  <div class="top"><b id="ititle"></b><button id="ix">Close</button></div>
+<div id="imodal"><div class="mp sd">
+  <div class="top"><b id="ititle"></b><button id="ix" class="xb" title="Cancel">&#10005;</button></div>
+  <div id="itabs"></div>
   <div id="ifm"></div>
-  <p class="hint">Put both indicators on the same pane to overlay them; the second one then uses the left value scale. Drag the line between panes to resize.</p>
-  <div class="col" style="margin-top:8px"><button id="ird">Reset to defaults</button></div>
+  <p class="hint" id="ihint"></p>
+  <div class="foot"><button id="ird">Defaults</button><span></span><button id="icn">Cancel</button><button id="iok" class="on">Ok</button></div>
 </div></div>
 <div id="modal"><div class="mp" id="mp">
   <div class="top"><b>Settings</b><button id="mx">Close</button></div>
@@ -496,8 +529,8 @@ function render() {
   asb.style.right = ps().width() + 6 + 'px';
   asb.style.top = Math.max(0, mainH - 28) + 'px';   // bottom right of the price pane
   asb.classList.toggle('on', autoOn());
-  dpSync();
   GM = geo();
+  dpSync(); placeLegends();
   if (!GM) return;
   const {pw, ph, ox, fh} = GM;
   c.translate(ox, 0);
@@ -581,13 +614,13 @@ el.addEventListener('pointerdown', e => {
 for (const ev of ['mousedown', 'touchstart']) el.addEventListener(ev, e => {
   if (swallow) { e.stopPropagation(); if (ev === 'touchstart') e.preventDefault(); }
 }, {capture: true, passive: false});
-el.addEventListener('dblclick', e => {   // edit a text note
+el.addEventListener('dblclick', e => {   // double-click a drawing: open its settings
   GM = geo(); if (!GM) return;
   const hh = hit(pos(e), 7);
-  if (!hh || hh.d.type !== 'text') return;
+  if (!hh) return;
   e.stopPropagation();
-  const s = prompt('Text:', hh.d.text || '');
-  if (s) { hh.d.text = s; saveDR(); }
+  sel = hh.d.id; dirty = true;
+  openDrawSet(hh.d);
 }, true);
 window.addEventListener('pointermove', e => {
   if (!draft && !drag) {
@@ -623,34 +656,158 @@ $('db').onclick = () => toggleDraw();
 $('dmg').onclick = () => setMagnet(!magnet);
 $('dmg').classList.toggle('on', magnet);
 
-/* ---------- Properties panel for the selected drawing ---------- */
-{
-  const mk = (box, html, cls, fn, title) => {
-    const b = document.createElement('button');
-    b.innerHTML = html; if (cls) b.className = cls; if (title) b.title = title;
-    b.onclick = fn; $(box).appendChild(b); return b;
-  };
-  COLORS.forEach(c => { const b = mk('dpc', '', 'sw', () => setProp('color', c), c); b.style.background = c; b.dataset.c = c; });
-  const ln = a => '<svg viewBox="0 0 22 12"><path d="M2 6h18" ' + a + '/></svg>';
-  [['solid', '', 'Solid'], ['dash', 'stroke-dasharray="5 3"', 'Dashed'], ['dot', 'stroke-dasharray="0.1 4" stroke-width="2.2"', 'Dotted']]
-    .forEach(([v, a, t]) => { mk('dps', ln(a), '', () => setProp('style', v), t).dataset.ls = v; });
-  $('dps').appendChild(Object.assign(document.createElement('span'), {className: 'gap'}));
-  [1, 2, 3, 4].forEach(w => { mk('dps', ln('stroke-width="' + w + '"'), '', () => setProp('width', w), w + ' px (text: size ' + w + ')').dataset.lw = w; });
-  $('dps').appendChild(Object.assign(document.createElement('span'), {className: 'gap'}));
-  mk('dps', '<svg viewBox="0 0 20 20" style="height:16px;width:16px"><path d="M4 6h12M8 6V4h4v2M6 6l1 10h6l1-10" stroke-width="1.6"/></svg>', '', () => delSel(), 'Delete drawing (Del)');
-  mk('dpt', 'All', '', () => setProp('tfs', undefined), 'Show on every timeframe').dataset.all = '1';
-  TFS.forEach(t => { mk('dpt', t, '', () => toggleTf(t), 'Show/hide on ' + t).dataset.tf = t; });
+/* ---------- Popups (colour, width, style, menus) ---------- */
+const h = (tag, props = {}, ...kids) => { const e = Object.assign(document.createElement(tag), props); e.append(...kids); return e; };
+const PALETTE = ['#e9b44c', '#f0a35a', '#e8645a', '#f08bd0', '#a78be8', '#5aa9e8', '#3fb8a5', '#7fd66b',
+                 '#ffffff', '#dbe4ee', '#b2bcc8', '#8497ab', '#5d6875', '#3a424c', '#ffd84d', '#ff4d4d'];
+const LN = a => '<svg viewBox="0 0 22 12"><path d="M2 6h18" ' + a + '/></svg>';
+const WIDTHS = [1, 2, 3, 4].map(w => [w, LN('stroke-width="' + w + '"') + w + 'px']);
+const STYLES = [['solid', LN('') + 'Solid'], ['dash', LN('stroke-dasharray="5 3"') + 'Dashed'], ['dot', LN('stroke-dasharray="0.1 4" stroke-width="2.2"') + 'Dotted']];
+const DNAME = {trend: 'Trend line', ray: 'Ray', hline: 'Horizontal line', vline: 'Vertical line', rect: 'Rectangle', fib: 'Fib retracement', text: 'Text'};
+const pop = $('pop'); let popAnchor = null;
+function openPop(anchor, build) {
+  if (popAnchor === anchor && pop.classList.contains('show')) return closePop();   // second tap on the button closes it
+  pop.innerHTML = ''; build(pop); pop.classList.add('show'); popAnchor = anchor;
+  const r = anchor.getBoundingClientRect(), w = pop.offsetWidth, ht = pop.offsetHeight;
+  let y = r.bottom + 6;
+  if (y + ht > innerHeight - 4) y = Math.max(4, r.top - ht - 6);
+  pop.style.left = Math.min(Math.max(4, r.left), innerWidth - w - 4) + 'px';
+  pop.style.top = y + 'px';
 }
+function closePop() { pop.classList.remove('show'); popAnchor = null; }
+document.addEventListener('pointerdown', e => {
+  if (pop.classList.contains('show') && !e.target.closest('#pop') && !(popAnchor && popAnchor.contains(e.target))) closePop();
+}, true);
+function colorPop(anchor, cur, set) {
+  openPop(anchor, p => {
+    const g = h('div', {className: 'grid'});
+    PALETTE.forEach(c => { const b = h('button', {className: 'sw' + (c === cur ? ' on' : ''), title: c, onclick: () => { set(c); closePop(); }}); b.style.background = c; g.append(b); });
+    const ci = h('input', {type: 'color', value: /^#[0-9a-f]{6}$/i.test(cur || '') ? cur : ACC});
+    ci.oninput = () => set(ci.value);
+    p.append(g, h('div', {className: 'crow'}, 'Custom', ci));
+  });
+}
+function listPop(anchor, items, cur, set) {
+  openPop(anchor, p => {
+    const l = h('div', {className: 'list'});
+    items.forEach(([v, html]) => l.append(h('button', {innerHTML: html, className: v === cur ? 'on' : '', onclick: () => { set(v); closePop(); }})));
+    p.append(l);
+  });
+}
+
+/* ---------- Floating toolbar above the selected drawing ---------- */
+$('dpc').onclick = () => { const d = selD(); if (d) colorPop($('dpc'), d.color || ACC, c => setProp('color', c)); };
+$('dpw').onclick = () => { const d = selD(); if (d) listPop($('dpw'), d.type === 'text' ? [[1, 'Small'], [2, 'Normal'], [3, 'Large'], [4, 'Huge']] : WIDTHS, d.width || 2, v => setProp('width', v)); };
+$('dps').onclick = () => { const d = selD(); if (d) listPop($('dps'), STYLES, d.style || 'solid', v => setProp('style', v)); };
+$('dpg').onclick = () => { const d = selD(); if (d) openDrawSet(d); };
+$('dpx').onclick = () => delSel();
 function dpSync() {
-  const d = selD();
-  $('dp').classList.toggle('show', !!d && !draft);
-  if (!d) return;
-  const col = d.color || (d.type === 'fib' ? null : ACC);
-  document.querySelectorAll('#dpc .sw').forEach(b => b.classList.toggle('on', b.dataset.c === col));
-  document.querySelectorAll('#dps [data-ls]').forEach(b => b.classList.toggle('on', b.dataset.ls === (d.style || 'solid')));
-  document.querySelectorAll('#dps [data-lw]').forEach(b => b.classList.toggle('on', +b.dataset.lw === (d.width || 2)));
-  document.querySelectorAll('#dpt [data-tf]').forEach(b => b.classList.toggle('on', !d.tfs || d.tfs.includes(b.dataset.tf)));
-  document.querySelector('#dpt [data-all]').classList.toggle('on', !d.tfs);
+  const d = selD(), box = $('dp'), show = !!d && !draft && !!GM && !(drag && drag.moved);
+  box.classList.toggle('show', show);
+  if (!show) { if (popAnchor && box.contains(popAnchor)) closePop(); return; }
+  $('dpc').querySelector('.chip').style.background = d.color || (d.type === 'fib' ? 'conic-gradient(#e8645a,#e9b44c,#3fb8a5,#5aa9e8,#a78be8,#e8645a)' : ACC);
+  $('dpw').querySelector('span').textContent = d.type === 'text' ? ['S', 'M', 'L', 'XL'][(d.width || 2) - 1] : (d.width || 2) + 'px';
+  $('dps').innerHTML = (STYLES.find(s => s[0] === (d.style || 'solid')) || STYLES[0])[1].replace(/<\/svg>.*/, '</svg>');
+  $('dps').style.display = d.type === 'text' ? 'none' : '';
+  // Sit just above the drawing (below it if there's no room), inside the price pane
+  const s = shape(d), r = el.getBoundingClientRect(), bw = box.offsetWidth, bh = box.offsetHeight;
+  let cx = r.left + GM.ox + GM.pw / 2, top = r.top + 60;
+  if (s) {
+    const xs = s.P.map(q => q.x), ys = d.type === 'vline' ? [GM.ph * 0.3] : s.P.map(q => q.y);
+    cx = r.left + GM.ox + Math.min(Math.max((Math.min(...xs) + Math.max(...xs)) / 2, 0), GM.pw);
+    top = r.top + Math.min(...ys) - bh - 16;
+    if (top < r.top + 44) top = r.top + Math.max(...ys) + 16;
+  }
+  box.style.left = Math.min(Math.max(4, cx - bw / 2), innerWidth - bw - 4) + 'px';
+  box.style.top = Math.min(Math.max(r.top + 44, top), r.top + GM.ph - bh - 4) + 'px';
+}
+
+/* ---------- Tabbed settings dialog (drawings and indicators) ---------- */
+let SD = null;   // {obj, snap, apply, defaults, tabs, tab}
+function openSet(o) {
+  closePop();
+  SD = {...o, snap: JSON.parse(JSON.stringify(o.obj)), tab: Object.keys(o.tabs)[0]};
+  $('ititle').textContent = o.title; $('ihint').textContent = o.hint || '';
+  $('ird').style.visibility = o.defaults ? '' : 'hidden';
+  renderSet(); document.body.classList.add('idlg');
+}
+function renderSet() {
+  const t = $('itabs'), f = $('ifm');
+  t.innerHTML = ''; f.innerHTML = '';
+  for (const name in SD.tabs) t.append(h('button', {textContent: name, className: name === SD.tab ? 'on' : '', onclick: () => { SD.tab = name; renderSet(); }}));
+  for (const fd of SD.tabs[SD.tab]) field(f, fd);
+}
+function field(f, [name, label, type, opts]) {
+  const o = SD.obj;
+  if (type === 'tfs') {   // timeframe visibility checkboxes
+    const box = h('div', {className: 'tfl'});
+    TFS.forEach(t => {
+      const c = h('input', {type: 'checkbox', checked: !o.tfs || o.tfs.includes(t)});
+      c.onchange = () => {
+        const s = new Set(o.tfs || TFS);
+        if (c.checked) s.add(t); else if (s.size > 1) s.delete(t); else { c.checked = true; return; }
+        if (s.size === TFS.length) delete o.tfs; else o.tfs = TFS.filter(x => s.has(x));
+        SD.apply();
+      };
+      box.append(h('label', {}, c, t));
+    });
+    f.append(box); return;
+  }
+  const id = 'if_' + name, l = h('label', {textContent: label, htmlFor: id});
+  let inp;
+  if (type === 'sel') {
+    inp = h('select');
+    opts.forEach(x => inp.add(Array.isArray(x) ? new Option(x[1], x[0]) : new Option(x, x)));
+    inp.value = o[name] ?? (Array.isArray(opts[0]) ? opts[0][0] : opts[0]);
+  } else if (type === 'col') {
+    inp = h('button', {className: 'cbtn', type: 'button'});
+    inp.style.background = o[name] || ACC;
+    inp.onclick = () => colorPop(inp, o[name], c => { o[name] = c; inp.style.background = c; SD.apply(); });
+  } else {
+    inp = h('input', {type: type === 'chk' ? 'checkbox' : type === 'num' ? 'number' : 'text'});
+    if (type === 'chk') inp.checked = !!o[name]; else inp.value = o[name] ?? '';
+    if (opts) Object.assign(inp, opts);
+  }
+  inp.id = id;
+  if (type !== 'col') inp.onchange = () => {
+    let v = type === 'chk' ? inp.checked : inp.value;
+    if (type === 'num') {
+      v = +v;
+      if (inp.value === '' || !isFinite(v) || (inp.min !== '' && v < +inp.min) || (inp.max !== '' && v > +inp.max)) { inp.value = o[name]; return; }
+      if (inp.step !== 'any' && (inp.step === '' || +inp.step >= 1)) v = Math.round(v);   // whole numbers unless a fractional step is set
+    }
+    if (type === 'sel' && Array.isArray(opts[0]) && typeof opts[0][0] === 'number') v = +v;
+    if (type === 'text' && !String(v).trim()) { inp.value = o[name] ?? ''; return; }
+    o[name] = v; SD.apply();
+  };
+  f.append(l, inp);
+}
+const replaceObj = (o, n) => { for (const k of Object.keys(o)) delete o[k]; Object.assign(o, n); };
+function closeSet(cancel) {
+  if (SD && cancel) { replaceObj(SD.obj, SD.snap); SD.apply(); }
+  SD = null; document.body.classList.remove('idlg'); closePop();
+}
+$('iok').onclick = () => closeSet(false);
+$('icn').onclick = $('ix').onclick = () => closeSet(true);
+$('imodal').onclick = e => { if (e.target === $('imodal')) closeSet(false); };
+$('ird').onclick = () => { if (SD && SD.defaults) { replaceObj(SD.obj, SD.defaults(SD.obj)); SD.apply(); renderSet(); } };
+
+function openDrawSet(d) {
+  const style = [['color', d.type === 'fib' ? 'Colour (all levels)' : 'Colour', 'col'],
+    ['width', d.type === 'text' ? 'Text size' : 'Line width', 'sel', d.type === 'text' ? [[1, 'Small'], [2, 'Normal'], [3, 'Large'], [4, 'Huge']] : [[1, '1px'], [2, '2px'], [3, '3px'], [4, '4px']]]];
+  if (d.type !== 'text') style.push(['style', 'Line style', 'sel', [['solid', 'Solid'], ['dash', 'Dashed'], ['dot', 'Dotted']]]);
+  else style.unshift(['text', 'Text', 'text']);
+  const coords = d.pts.map((q, i) => d.type === 'vline' ? null : ['p' + i, d.pts.length > 1 ? 'Point ' + (i + 1) + ' price' : 'Price', 'num', {step: 'any'}]).filter(Boolean);
+  // Price coordinates are edited through proxy fields p0/p1 that write back into pts
+  coords.forEach(([k], i) => Object.defineProperty(d, k, {get: () => +d.pts[i].p.toFixed(6), set: v => { d.pts[i].p = +v; }, enumerable: false, configurable: true}));
+  const tabs = {Style: style};
+  if (coords.length) tabs.Coordinates = coords;
+  tabs.Visibility = [['tfs', '', 'tfs']];
+  openSet({
+    title: DNAME[d.type], obj: d, tabs, hint: 'Visibility: the timeframes this drawing is shown on.',
+    apply: () => { if (!mine().includes(d)) return; saveDR(); },
+    defaults: o => ({id: o.id, type: o.type, pts: o.pts, ...(o.text != null ? {text: o.text} : {}), ...(o.type === 'fib' ? {} : {color: ACC}), width: 2, style: 'solid'}),
+  });
 }
 
 /* ---------- View ---------- */
@@ -776,7 +933,7 @@ function buildInd() {
     const side = used[pi] ? 'left' : 'right';   // second indicator in a pane gets its own (left) scale
     used[pi] = true; if (side === 'left') anyLeft = true;
     const mk = (color, width, title, extra = {}) => {
-      const o = {color, lineWidth: width, title, priceScaleId: side, priceLineVisible: false, lastValueVisible: true, crosshairMarkerVisible: false, ...extra};
+      const o = {color, lineWidth: width, title, priceScaleId: side, priceLineVisible: false, lastValueVisible: true, crosshairMarkerVisible: false, visible: !cfg.hide, ...extra};
       if (cfg.fixed) o.autoscaleInfoProvider = () => ({priceRange: {minValue: 0, maxValue: 100}});
       const s = chart.addSeries(LC.LineSeries, o, pi); IS.push(s); return s;
     };
@@ -795,8 +952,9 @@ function buildInd() {
     }
     lvl(r.main, +cfg.ob); lvl(r.main, +cfg.os); if (cfg.mid) lvl(r.main, 50);
     chart.priceScale(side, pi).applyOptions({scaleMargins: {top: 0.1, bottom: 0.1}, borderColor: '#23272d'});
-    indS[k] = r;
+    indS[k] = r; r.pane = pi;
   }
+  buildLegends();
   chart.applyOptions({leftPriceScale: {visible: anyLeft}});
   const panes = chart.panes(), n = panes.length - 1;
   if (n) { const ih = Math.max(80, Math.round(el.clientHeight * (n === 1 ? 0.24 : 0.19))); for (let i = 1; i <= n; i++) try { panes[i].setHeight(ih); } catch (e) {} }
@@ -804,7 +962,11 @@ function buildInd() {
 }
 function indData(bars, intra) {
   const tm = b => intra ? b.t - TZ : b.t;
-  const put = (s, arr) => s && s.setData(arr.map((v, i) => v == null || !isFinite(v) ? null : {time: tm(bars[i]), value: v}).filter(Boolean));
+  const put = (s, arr) => {
+    if (!s) return;
+    const d = arr.map((v, i) => v == null || !isFinite(v) ? null : {time: tm(bars[i]), value: v}).filter(Boolean);
+    s.setData(d); LAST.set(s, d.length ? d[d.length - 1].value : null);
+  };
   for (const k in indS) {
     const cfg = IND[k], r = indS[k], src = bars.map(SRCS[cfg.src] || SRCS.close);
     if (k === 'rsi') {
@@ -821,56 +983,84 @@ function indData(bars, intra) {
       put(r.main, kk); put(r.d, sma(kk, Math.max(1, +cfg.d)));
     }
   }
+  legVals();
 }
 const applyInd = () => { buildInd(); indData(BARS, INTRA.includes(tf)); };
 
-// Sidebar rows and settings dialog
-const FIELDS = {
-  rsi: [['on', 'Show', 'chk'], ['pane', 'Pane', 'sel', [[1, 'Pane 1'], [2, 'Pane 2']]], ['src', 'Source', 'sel', Object.keys(SRCS)], ['len', 'RSI length', 'num'],
-        ['ma', 'Smoothing', 'sel', MAS], ['maLen', 'Smoothing length', 'num'], ['bb', 'Bollinger std dev', 'num'],
-        ['ob', 'Overbought', 'num'], ['os', 'Oversold', 'num'], ['mid', 'Middle line (50)', 'chk'], ['fixed', 'Fixed 0-100 scale', 'chk'],
-        ['c1', 'RSI colour', 'col'], ['c2', 'Smoothing colour', 'col']],
-  srsi: [['on', 'Show', 'chk'], ['pane', 'Pane', 'sel', [[1, 'Pane 1'], [2, 'Pane 2']]], ['src', 'Source', 'sel', Object.keys(SRCS)], ['rsiLen', 'RSI length', 'num'],
-         ['stLen', 'Stochastic length', 'num'], ['k', 'K smoothing', 'num'], ['d', 'D smoothing', 'num'],
-         ['ob', 'Overbought', 'num'], ['os', 'Oversold', 'num'], ['mid', 'Middle line (50)', 'chk'], ['fixed', 'Fixed 0-100 scale', 'chk'],
-         ['c1', 'K colour', 'col'], ['c2', 'D colour', 'col']],
+// Pane legends (name, live values, hide / settings / remove), the fx menu and the settings dialog
+const IND_LONG = {rsi: 'Relative Strength Index', srsi: 'Stochastic RSI'};
+const LAST = new Map();
+let LEG = [];   // [{pi, box, items: [{k, it, vals: [{s, span}]}]}]
+const legName = k => {
+  const c = IND[k];
+  return k === 'rsi' ? 'RSI ' + c.len + ' ' + c.src + (c.ma !== 'None' ? '  ' + c.ma.split(' ')[0] + ' ' + c.maLen : '')
+                     : 'Stoch RSI ' + c.k + ' ' + c.d + ' ' + c.rsiLen + ' ' + c.stLen + ' ' + c.src;
 };
-let indEdit = null;
-function renderInds() {
-  const box = $('inds'); box.innerHTML = '';
+function buildLegends() {
+  LEG.forEach(L => L.box.remove()); LEG = [];
+  const byPane = {};
+  for (const k in indS) (byPane[indS[k].pane] = byPane[indS[k].pane] || []).push(k);
+  for (const pi in byPane) {
+    const box = h('div', {className: 'leg'}), L = {pi: +pi, box, items: []};
+    for (const k of byPane[pi]) {
+      const cfg = IND[k], r = indS[k];
+      const vals = [[r.main, cfg.c1], [r.ma || r.d, cfg.c2]].filter(x => x[0]).map(([s, c]) => { const span = h('span', {className: 'v'}); span.style.color = c; return {s, span}; });
+      const eye = h('button', {innerHTML: cfg.hide ? '&#9711;' : '&#9673;', title: cfg.hide ? 'Show' : 'Hide', onclick: () => { cfg.hide = !cfg.hide; saveInd(); applyInd(); }});
+      const gear = h('button', {innerHTML: '&#9881;', title: 'Settings', onclick: () => openIndSet(k)});
+      const del = h('button', {innerHTML: '&#10005;', title: 'Remove', onclick: () => { cfg.on = false; saveInd(); applyInd(); }});
+      const nm = h('span', {className: 'nm', textContent: legName(k)});
+      const it = h('div', {className: 'it' + (cfg.hide ? ' off' : ''), ondblclick: () => openIndSet(k)}, nm, ...vals.map(v => v.span), eye, gear, del);
+      box.append(it); L.items.push({k, it, vals});
+    }
+    el.append(box); LEG.push(L);
+  }
+  placeLegends();
+}
+function placeLegends() {
+  if (!LEG.length) return;
+  const panes = chart.panes(), left = chart.priceScale('left', 0).width(), tops = [];
+  let y = 0;
+  panes.forEach((p, i) => { tops[i] = y; y += p.getHeight() + 1; });   // +1: pane separator
+  LEG.forEach(L => { L.box.style.left = left + 6 + 'px'; L.box.style.top = (tops[L.pi] ?? 0) + 4 + 'px'; });
+}
+const fmtV = v => v == null || !isFinite(v) ? '' : v.toFixed(2);
+function legVals(param) {
+  const live = param && param.time && param.seriesData;
+  for (const L of LEG) for (const i of L.items) for (const {s, span} of i.vals) {
+    const d = live ? param.seriesData.get(s) : null;
+    span.textContent = fmtV(d && d.value != null ? d.value : live ? null : LAST.get(s));
+  }
+}
+chart.subscribeCrosshairMove(legVals);
+$('fx').onclick = () => openPop($('fx'), p => {
+  const l = h('div', {className: 'list'});
   for (const k in IND) {
-    const row = document.createElement('div'); row.className = 'ir';
-    const t = document.createElement('button'), g = document.createElement('button');
-    t.textContent = IND_NAME[k] + (IND[k].on ? '  · pane ' + IND[k].pane : ''); t.classList.toggle('on', IND[k].on);
-    t.onclick = () => { IND[k].on = !IND[k].on; saveInd(); applyInd(); renderInds(); };
-    g.innerHTML = '&#9881;'; g.title = IND_NAME[k] + ' settings'; g.onclick = () => openInd(k);
-    row.append(t, g); box.appendChild(row);
+    const row = h('button', {onclick: () => { IND[k].on = !IND[k].on; if (IND[k].on) IND[k].hide = false; saveInd(); applyInd(); closePop(); }},
+      h('span', {className: 'ck', textContent: IND[k].on ? '✓' : ''}), IND_LONG[k]);
+    l.append(row);
   }
+  p.append(h('div', {className: 'ttl', textContent: 'Indicators'}), l);
+});
+function openIndSet(k) {
+  const pane = ['pane', 'Pane', 'sel', [[1, 'Pane 1'], [2, 'Pane 2']]], scale = ['fixed', 'Fixed 0-100 scale', 'chk'];
+  const lv = [['ob', 'Overbought', 'num', {min: 0, max: 100}], ['os', 'Oversold', 'num', {min: 0, max: 100}], ['mid', 'Middle line (50)', 'chk']];
+  const len = n => [n[0], n[1], 'num', {min: 1, max: 500}];
+  const tabs = k === 'rsi' ? {
+    Inputs: [len(['len', 'RSI length']), ['src', 'Source', 'sel', Object.keys(SRCS)], ['ma', 'Smoothing', 'sel', MAS], len(['maLen', 'Smoothing length']), ['bb', 'Bollinger std dev', 'num', {min: 0.1, max: 10, step: 0.1}]],
+    Style: [['c1', 'RSI line', 'col'], ['c2', 'Smoothing line', 'col'], ...lv],
+    Placement: [pane, scale],
+  } : {
+    Inputs: [len(['k', 'K smoothing']), len(['d', 'D smoothing']), len(['rsiLen', 'RSI length']), len(['stLen', 'Stochastic length']), ['src', 'Source', 'sel', Object.keys(SRCS)]],
+    Style: [['c1', 'K line', 'col'], ['c2', 'D line', 'col'], ...lv],
+    Placement: [pane, scale],
+  };
+  openSet({
+    title: IND_LONG[k], obj: IND[k], tabs,
+    hint: 'Placement: put both indicators on the same pane to overlay them; the second then uses the left value scale. Drag the line between panes to resize.',
+    apply: () => { saveInd(); applyInd(); },
+    defaults: () => ({...IND_DEF[k]}),
+  });
 }
-function openInd(k) {
-  indEdit = k; $('ititle').textContent = IND_NAME[k] + ' settings';
-  const f = $('ifm'); f.innerHTML = '';
-  for (const [name, label, type, opts] of FIELDS[k]) {
-    const l = document.createElement('label'); l.textContent = label; l.htmlFor = 'if_' + name;
-    let inp;
-    if (type === 'sel') { inp = document.createElement('select'); (opts || []).forEach(o => inp.add(Array.isArray(o) ? new Option(o[1], o[0]) : new Option(o, o))); inp.value = IND[k][name]; }
-    else { inp = document.createElement('input'); inp.type = type === 'chk' ? 'checkbox' : type === 'col' ? 'color' : 'number';
-      if (type === 'chk') inp.checked = !!IND[k][name]; else inp.value = IND[k][name];
-      if (type === 'num') { inp.step = name === 'bb' ? '0.1' : '1'; inp.min = name === 'ob' || name === 'os' ? '0' : name === 'bb' ? '0.1' : '1'; if (name === 'ob' || name === 'os') inp.max = '100'; } }
-    inp.id = 'if_' + name;
-    inp.onchange = () => {
-      let v = type === 'chk' ? inp.checked : inp.value;
-      if (type === 'num') { v = +v; if (!isFinite(v) || v < +inp.min || (inp.max && v > +inp.max)) { inp.value = IND[k][name]; return; } if (name !== 'bb') v = Math.round(v); }
-      if (name === 'pane') v = +v;
-      IND[k][name] = v; saveInd(); applyInd(); renderInds();
-    };
-    f.append(l, inp);
-  }
-  document.body.classList.add('idlg');
-}
-$('ix').onclick = () => document.body.classList.remove('idlg');
-$('imodal').onclick = e => { if (e.target === $('imodal')) document.body.classList.remove('idlg'); };
-$('ird').onclick = () => { if (!indEdit) return; IND[indEdit] = {...IND_DEF[indEdit]}; saveInd(); applyInd(); renderInds(); openInd(indEdit); };
 
 /* ---------- Sidebar quotes: latest 1D close and change vs previous 1D close ---------- */
 async function quotes() {
@@ -1043,7 +1233,7 @@ new MutationObserver(() => { $('st2').textContent = $('st').textContent; }).obse
 $('mb').onclick = () => toggle();
 // Close the sidebar on any click/tap outside it. That tap only closes it, so it doesn't also pan the chart or place a drawing.
 document.addEventListener('pointerdown', e => {
-  if (!document.body.classList.contains('open') || e.target.closest('#side, #mb, #modal, #imodal')) return;
+  if (!document.body.classList.contains('open') || e.target.closest('#side, #mb, #modal, #imodal, #pop')) return;
   toggle(false); swallow = false;
   if (e.target.closest('#chart')) { e.stopPropagation(); e.preventDefault(); }
 }, true);
@@ -1052,7 +1242,8 @@ document.addEventListener('keydown', e => {
   if (e.target.closest && e.target.closest('input, select, textarea') && e.key !== 'Escape') return;   // typing in a settings field
   const k = e.key.toLowerCase();
   if (k === 'escape') {
-    if (document.body.classList.contains('idlg')) document.body.classList.remove('idlg');
+    if (pop.classList.contains('show')) closePop();
+    else if (document.body.classList.contains('idlg')) closeSet(false);
     else if (document.body.classList.contains('dlg')) dlg(false);
     else if (draft) { draft = null; dirty = true; }
     else if (tool !== 'cursor') setTool('cursor');
@@ -1116,7 +1307,7 @@ $('fi').onchange = async e => {
 
 (async () => {
   if (localStorage.getItem('draw') === '1') document.body.classList.add('draw');
-  renderSyms(); renderInds(); buildInd();
+  renderSyms(); buildInd();
   requestAnimationFrame(loop);
   if (navigator.storage && navigator.storage.persist) navigator.storage.persist();
   if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});
