@@ -78,16 +78,19 @@ body.draw #dt{display:flex}
 #ifm .cbtn{height:28px;width:56px;border-radius:6px;border:1px solid rgba(255,255,255,.3);padding:0}
 .leg{text-shadow:0 0 4px #000,0 0 4px #000}
 .leg .v{font-weight:600}
-.leg .lt{opacity:.75;width:max-content;font-size:11px;padding:0 6px;pointer-events:auto;margin-left:2px}
-.leg .lt:hover{opacity:1}
+.leg .lt{width:26px;height:20px;padding:0;margin-top:2px;display:flex;align-items:center;justify-content:center;border:1px solid #2c3138;border-radius:5px;background:rgba(22,25,30,.88);color:#d1d4dc;opacity:.9;pointer-events:auto}
+.leg .lt:hover{opacity:1;background:#252a31;color:#fff}
+.leg .lt svg{width:12px;height:8px;fill:none;stroke:currentColor;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round}
 #ifm .pc{display:flex;gap:10px;align-items:center}
 #ifm .pc input[type=number]{width:72px}
 #ifm .cbtn.sm{width:44px;height:24px}
-.scb{position:absolute;right:0;z-index:5;display:flex;gap:3px;justify-content:center;opacity:0;pointer-events:none;transition:opacity .15s}
+.scb{position:absolute;right:0;z-index:6;display:flex;gap:6px;justify-content:center;opacity:0;pointer-events:none;transition:opacity .12s}
 #chart.sch .scb{opacity:1;pointer-events:auto}
-.scb button{height:20px;min-width:22px;padding:0 5px;font-size:11px;font-weight:700;border-radius:4px;background:#16191e;border:1px solid #2c3138;color:var(--mute);line-height:1}
-.scb button.on{background:var(--acc);border-color:var(--acc);color:#1a1405}
-@media (hover:none){.scb{opacity:.85;pointer-events:auto}}
+.scb button{width:24px;height:24px;padding:0;font-size:12px;font-weight:700;line-height:1;border-radius:6px;border:0;background:#2a2e39;color:#d1d4dc;box-shadow:0 1px 4px rgba(0,0,0,.5)}
+.scb button:hover{background:#363a45}
+.scb button.on{background:#e8ebf0;color:#131722}
+.scb button.on:hover{background:#ffffff}
+@media (hover:none){.scb{opacity:.9;pointer-events:auto}}
 #side{position:fixed;z-index:20;top:0;bottom:0;left:0;width:min(320px,88vw);background:var(--panel);border-right:1px solid var(--line);display:flex;flex-direction:column;padding:calc(env(safe-area-inset-top,0px) + 58px) 12px calc(env(safe-area-inset-bottom,0px) + 12px);transform:translateX(-100%);transition:transform .2s}
 body.open #side{transform:none}
 #sc{flex:1;min-height:0;overflow-y:auto}
@@ -1204,7 +1207,8 @@ function buildLegends() {
       const it = h('div', {className: 'it' + (c.hide ? ' off' : ''), ondblclick: () => openIndSet(k)}, ...kids);
       box.append(it); L.items.push({k, vals});
     }
-    box.append(h('button', {className: 'lt', innerHTML: col ? '&#9656; ' + byPane[pi].length : '&#9662;', title: col ? 'Show indicator labels' : 'Hide indicator labels',
+    box.append(h('button', {className: 'lt', title: col ? 'Show indicator legend' : 'Hide indicator legend',   // TradingView-style chevron
+      innerHTML: '<svg viewBox="0 0 12 8"><path d="' + (col ? 'M1 1.5l5 5 5-5' : 'M1 6.5l5-5 5 5') + '"/></svg>',
       onclick: () => { if (col) LEGC.delete(pk); else LEGC.add(pk); localStorage.setItem('legc', JSON.stringify([...LEGC])); buildLegends(); legVals(); }}));
     el.append(box); LEG.push(L);
   }
@@ -1321,13 +1325,20 @@ function placeScaleBtns() {
     const r = R[i];
     b.box.style.display = r ? '' : 'none';
     if (!r) return;
-    b.box.style.width = rw + 'px'; b.box.style.top = r.top + r.h - 26 + 'px';
+    b.box.style.width = rw + 'px'; b.box.style.top = r.top + r.h - 32 + 'px';
     const o = chart.priceScale('right', i).options();
     b.a.classList.toggle('on', !!o.autoScale); b.l.classList.toggle('on', o.mode === LOGM());
   });
 }
-el.addEventListener('pointermove', e => { const r = el.getBoundingClientRect(); el.classList.toggle('sch', e.clientX > r.right - ps().width() - 6); });
-el.addEventListener('pointerleave', () => el.classList.remove('sch'));
+// Show A / L while the pointer is over the price scale column. Listened for on the document (capture phase),
+// because the chart library handles mouse events on its own elements.
+function scaleHover(e) {
+  const r = el.getBoundingClientRect(), on = e.clientY >= r.top && e.clientY <= r.bottom && e.clientX <= r.right && e.clientX >= r.right - ps().width() - 6;
+  if (on !== el.classList.contains('sch')) el.classList.toggle('sch', on);
+}
+document.addEventListener('pointermove', scaleHover, true);
+document.addEventListener('mousemove', scaleHover, true);
+document.addEventListener('mouseleave', () => el.classList.remove('sch'));
 if (localStorage.getItem('log0') === '1') ps().applyOptions({mode: LOGM()});
 
 /* ---------- Sidebar quotes: latest 1D close and change vs previous 1D close ---------- */
