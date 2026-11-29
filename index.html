@@ -108,6 +108,9 @@ body.draw #dt{display:flex}
 @media (hover:none){.scb{opacity:.9;pointer-events:auto}}
 #err{position:fixed;z-index:50;left:calc(env(safe-area-inset-left,0px) + 8px);bottom:calc(env(safe-area-inset-bottom,0px) + 40px);max-width:min(520px,90vw);padding:6px 10px;border-radius:8px;background:rgba(60,12,18,.95);border:1px solid #ff4d5e;color:#ffd5da;font-size:12px;display:none}
 #err.show{display:block}
+.mp .xrow{display:grid;grid-template-columns:1fr 1fr auto;gap:6px;margin-top:6px}
+.mp select{font:inherit;font-size:14px;color:var(--tx);background:#000;border:1px solid var(--line);border-radius:8px;padding:7px 8px;min-width:0}
+#ainfo{white-space:pre-line;font-variant-numeric:tabular-nums}
 #side{position:fixed;z-index:20;top:0;bottom:0;left:0;width:min(320px,88vw);background:var(--panel);border-right:1px solid var(--line);display:flex;flex-direction:column;padding:calc(env(safe-area-inset-top,0px) + 58px) 12px calc(env(safe-area-inset-bottom,0px) + 12px);transform:translateX(-100%);transition:transform .2s}
 body.open #side{transform:none}
 #sc{flex:1;min-height:0;overflow-y:auto}
@@ -191,6 +194,10 @@ body.dlg #modal,body.idlg #imodal{display:flex}
   <h3>Data</h3>
   <div class="col"><button id="bk">Backup prices + drawings to GitHub</button><button id="rs">Restore prices + drawings from GitHub</button><button id="ex">Export file</button><button id="im">Import file</button></div>
   <p class="hint" id="dinfo"></p>
+  <h3>History &amp; analysis</h3>
+  <div class="col"><button id="fh">Download full history + calculate indicators</button></div>
+  <div class="xrow"><select id="xs" aria-label="Symbol"></select><select id="xt" aria-label="Timeframe"></select><button id="xa">Export CSV</button></div>
+  <p class="hint" id="ainfo"></p>
   <h3>Setup</h3>
   <div class="col"><button id="cf">Worker URL</button><button id="gs">GitHub setup</button></div>
   <p id="st2"></p><p id="sync"></p>
@@ -220,7 +227,7 @@ const INTRA = ['1H', '4H', '12H'];
 const GS = {'1H': 3600, '4H': 14400, '12H': 43200, '1D': 86400, '3D': 259200, '1W': 604800, '1M': 2629800};   // nominal bar length
 // Fetched series. Everything else is derived from these once, at sync time.
 const BASES = {
-  '1H': {g: 3600,  y: '1h', days: {y: 700,       c: 120}},
+  '1H': {g: 3600,  y: '1h', days: {y: 729,       c: 120}},   // Yahoo serves hourly bars for the last 730 days only
   '1D': {g: 86400, y: '1d', days: {y: 15 * 365,  c: 5 * 365}},
 };
 const SRC = {'4H': '1H', '12H': '1H', '3D': '1D', '1W': '1D', '1M': '1D'};
@@ -228,14 +235,14 @@ const BUCKET = {   // bucket start (unix s, UTC), anchored to fixed calendar bou
   '4H':  t => Math.floor(t / 14400) * 14400,
   '12H': t => Math.floor(t / 43200) * 43200,
   '3D':  t => Math.floor(t / 259200) * 259200,
-  '1W':  t => { const d = Math.floor(t / 86400); return (d - ((d + 3) % 7)) * 86400; },   // Monday
+  '1W':  t => { const d = Math.floor(t / 86400); return (d - ((d + 3) % 7 + 7) % 7) * 86400; },   // Monday (also before 1970)
   '1M':  t => { const x = new Date(t * 1000); return Date.UTC(x.getUTCFullYear(), x.getUTCMonth(), 1) / 1000; },
 };
 // Divider lines per timeframe
 const PERIOD = {'1H': 'day', '4H': 'day', '12H': 'week', '1D': 'week', '3D': 'month', '1W': 'quarter', '1M': 'year'};
 const KEY = {
   day:     t => Math.floor(t / 86400),
-  week:    t => { const d = Math.floor(t / 86400); return d - ((d + 3) % 7); },
+  week:    t => { const d = Math.floor(t / 86400); return d - ((d + 3) % 7 + 7) % 7; },
   month:   t => { const x = new Date(t * 1000); return x.getUTCFullYear() * 12 + x.getUTCMonth(); },
   quarter: t => { const x = new Date(t * 1000); return x.getUTCFullYear() * 4 + Math.floor(x.getUTCMonth() / 3); },
   year:    t => new Date(t * 1000).getUTCFullYear(),
@@ -252,41 +259,64 @@ let order = []; try { order = JSON.parse(localStorage.getItem('order') || '[]') 
 const ordered = () => { const r = id => { const i = order.indexOf(id); return i < 0 ? 1000 + SYMS.findIndex(s => s.id === id) : i; };
   return [...SYMS].sort((a, b) => r(a.id) - r(b.id)); };
 
-/* ---------- IndexedDB (bars keyed [series, time]; series = "BTC" for 1H, "BTC|1D", "BTC|4H", ...) ---------- */
+/* ---------- IndexedDB ----------
+   bars: price bars keyed [series, time]; series = "BTC" for 1H, "BTC|1D", "BTC|4H", ...
+   ana:  calculated indicator values per bar, same keys (for analysis and export)
+   meta: per-series info: last bar time and sync time; "ana|<series>" entries describe the stored indicator values */
 const db = new Promise((res, rej) => {
-  const r = indexedDB.open('hourly', 1);
+  const r = indexedDB.open('hourly', 2);
   r.onupgradeneeded = () => {
-    r.result.createObjectStore('bars', {keyPath: ['s', 't']});
-    r.result.createObjectStore('meta', {keyPath: 's'});
+    const d = r.result;
+    if (!d.objectStoreNames.contains('bars')) d.createObjectStore('bars', {keyPath: ['s', 't']});
+    if (!d.objectStoreNames.contains('meta')) d.createObjectStore('meta', {keyPath: 's'});
+    if (!d.objectStoreNames.contains('ana')) d.createObjectStore('ana', {keyPath: ['s', 't']});
   };
   r.onsuccess = () => res(r.result);
   r.onerror = () => rej(r.error);
+  r.onblocked = () => { const e = document.getElementById('st'); if (e) e.textContent = 'Close other open tabs of this app to finish updating its database'; };
 });
 const P = r => new Promise((res, rej) => { r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error); });
-const getBars = async (s, t0 = 0) => P((await db).transaction('bars').objectStore('bars').getAll(IDBKeyRange.bound([s, t0], [s, 9e12])));
+const TMIN = -9e12, TMAX = 9e12;   // time bounds: some index history starts before 1970 (negative unix time)
+const range = (s, t0 = TMIN) => IDBKeyRange.bound([s, t0], [s, TMAX]);
+const getRows = async (store, s, t0) => P((await db).transaction(store).objectStore(store).getAll(range(s, t0)));
+const getBars = (s, t0) => getRows('bars', s, t0);
 const getMeta = async s => P((await db).transaction('meta').objectStore('meta').get(s));
-async function putBars(s, bars, meta) {
+const countRows = async (store, s) => P((await db).transaction(store).objectStore(store).count(range(s)));
+async function firstTime(store, s) {   // earliest stored time of a series, or null
+  const q = (await db).transaction(store).objectStore(store).openCursor(range(s));
+  return new Promise((res, rej) => { q.onsuccess = () => res(q.result ? q.result.value.t : null); q.onerror = () => rej(q.error); });
+}
+async function putRows(store, s, rows, meta) {
   const d = await db;
   return new Promise((res, rej) => {
-    const t = d.transaction(['bars', 'meta'], 'readwrite');
-    const b = t.objectStore('bars');
-    bars.forEach(x => b.put({...x, s}));           // upsert on [series,time]
-    t.objectStore('meta').put(meta);
+    const t = d.transaction([store, 'meta'], 'readwrite');
+    const b = t.objectStore(store);
+    rows.forEach(x => b.put({...x, s}));           // upsert on [series,time]
+    if (meta) t.objectStore('meta').put(meta);
     t.oncomplete = res; t.onerror = () => rej(t.error);
   });
 }
+const putBars = (s, bars, meta) => putRows('bars', s, bars, meta);
+const sleep = ms => new Promise(r => setTimeout(r, ms));
 
 /* ---------- Fetchers (return [{t,o,h,l,c,v}], t = unix seconds) ---------- */
-async function fetchCoinbase(code, from, g) {
-  const out = [], now = Math.floor(Date.now() / 1000);
+async function fetchCoinbase(code, from, g, prog) {
+  const out = [], now = Math.floor(Date.now() / 1000), long = now - from > 900 * g;
   let start = from;
   while (start < now) {
     const end = Math.min(start + 299 * g, now);
     const u = `https://api.exchange.coinbase.com/products/${code}/candles?granularity=${g}&start=${new Date(start * 1000).toISOString()}&end=${new Date(end * 1000).toISOString()}`;
-    const r = await fetch(u);
+    let r;
+    for (let tries = 0; ; tries++) {   // back off when rate limited or the exchange is busy
+      r = await fetch(u);
+      if ((r.status === 429 || r.status >= 500) && tries < 6) { await sleep(800 * (tries + 1)); continue; }
+      break;
+    }
     if (!r.ok) throw new Error('Coinbase ' + r.status);
     (await r.json()).forEach(x => out.push({t: x[0], l: x[1], h: x[2], o: x[3], c: x[4], v: x[5]}));
     start = end;
+    if (prog) prog(start, out.length);
+    if (long) await sleep(130);   // long imports: stay under Coinbase's public rate limit
   }
   return out;
 }
@@ -304,19 +334,27 @@ async function fetchYahoo(code, from, iv) {
 }
 
 /* ---------- Sync: fetch base series, then derive the others once ---------- */
-async function syncBase(s, tf) {
-  const B = BASES[tf], k = key(s.id, tf), m = await getMeta(k), now = Math.floor(Date.now() / 1000);
-  let from = m && m.last ? m.last - B.g : now - B.days[s.src] * 86400;   // re-fetch last bar so a forming bar is overwritten
-  from = Math.floor(from / B.g) * B.g;
-  const bars = await (s.src === 'y' ? fetchYahoo(s.code, from, B.y) : fetchCoinbase(s.code, from, B.g));
-  const last = bars.reduce((x, b) => Math.max(x, b.t), m ? m.last : 0);
-  await putBars(k, bars, {s: k, last, sync: Date.now()});
-  return m ? m.last : 0;
+// Earliest start for a full-history import: Yahoo has all daily history (back to 1927 for the S&P 500) but hourly only for
+// the last 730 days; Coinbase has hourly and daily from each coin's listing (its daily history tells us where that is).
+const CB_START = Date.UTC(2015, 0, 1) / 1000, YH_START = -2208988800;   // 2015-01-01, 1900-01-01
+async function fullFrom(s, tf, now) {
+  if (s.src === 'y') return tf === '1D' ? YH_START : now - 729 * 86400;
+  return tf === '1D' ? CB_START : ((await firstTime('bars', key(s.id, '1D'))) ?? CB_START);
 }
-// Incremental: only buckets touched since prevLast are rebuilt; prevLast = 0 rebuilds everything.
+// full = fetch all available history (merged with what is stored; nothing is deleted). Returns the previous last bar time.
+async function syncBase(s, tf, full, prog) {
+  const B = BASES[tf], k = key(s.id, tf), m = await getMeta(k), now = Math.floor(Date.now() / 1000), has = m && m.last;
+  let from = full ? await fullFrom(s, tf, now) : has ? m.last - B.g : now - B.days[s.src] * 86400;   // re-fetch last bar so a forming bar is overwritten
+  from = Math.floor(from / B.g) * B.g;
+  const bars = await (s.src === 'y' ? fetchYahoo(s.code, from, B.y) : fetchCoinbase(s.code, from, B.g, prog));
+  const last = bars.reduce((x, b) => Math.max(x, b.t), has ? m.last : -Infinity);
+  if (bars.length || !m) await putBars(k, bars, {s: k, last: isFinite(last) ? last : 0, sync: Date.now()});
+  return has ? m.last : null;
+}
+// Incremental: only buckets touched since prevLast are rebuilt; prevLast = null rebuilds everything.
 async function derive(id, src, prevLast) {
   const tfs = Object.keys(SRC).filter(k => SRC[k] === src);
-  const starts = tfs.map(tf => prevLast ? BUCKET[tf](prevLast) : 0);
+  const starts = tfs.map(tf => prevLast != null ? BUCKET[tf](prevLast) : TMIN);
   const rows = await getBars(key(id, src), Math.min(...starts));
   for (const [i, tf] of tfs.entries()) {
     const out = []; let c = null;
@@ -330,7 +368,7 @@ async function derive(id, src, prevLast) {
     await putBars(k, out, {s: k, last: out.length ? out[out.length - 1].t : (m ? m.last : 0), sync: Date.now()});
   }
 }
-const deriveAll = async id => { for (const src of Object.keys(BASES)) if (await getMeta(key(id, src))) await derive(id, src, 0); };
+const deriveAll = async id => { for (const src of Object.keys(BASES)) if (await getMeta(key(id, src))) await derive(id, src, null); };
 async function sync(s) {
   for (const tf of Object.keys(BASES)) { const prev = await syncBase(s, tf); await derive(s.id, tf, prev); }
 }
@@ -1074,7 +1112,7 @@ async function show() {
   localStorage.setItem('cur', cur); localStorage.setItem('tf', tf);
   marks();
   const s = SYMS.find(x => x.id === cur), k = key(cur, tf), intra = INTRA.includes(tf);
-  if (SRC[tf] && !(await getMeta(k)) && (await getMeta(key(cur, SRC[tf])))) await derive(cur, SRC[tf], 0);   // one-time build
+  if (SRC[tf] && !(await getMeta(k)) && (await getMeta(key(cur, SRC[tf])))) await derive(cur, SRC[tf], null);   // one-time build
   const bars = await getBars(k), m = await getMeta(k);
   chart.applyOptions({timeScale: {timeVisible: intra}});
   const data = bars.map(b => ({time: intra ? b.t - TZ : b.t, open: b.o, high: b.h, low: b.l, close: b.c}));
@@ -1174,14 +1212,16 @@ const hexA = (c, a) => /^#[0-9a-f]{6}$/i.test(c || '') ? 'rgba(' + parseInt(c.sl
 
 // Indicator timeframe: compute on that timeframe's bars, then map onto the chart's bars
 // (each chart bar takes the latest value available by the end of that bar).
+// Calculation context x = {bars, tf, sym, cache}: the live chart uses BARS / tf / cur; analysis runs any symbol and timeframe.
 const barCache = new Map();
-async function barsOf(t) {
-  const k = key(cur, t);
-  if (!barCache.has(k)) {
-    if (SRC[t] && !(await getMeta(k)) && (await getMeta(key(cur, SRC[t])))) await derive(cur, SRC[t], 0);
-    barCache.set(k, await getBars(k));
+const liveCtx = () => ({bars: BARS, tf, sym: cur, cache: barCache});
+async function barsOf(x, t) {
+  const k = key(x.sym, t);
+  if (!x.cache.has(k)) {
+    if (SRC[t] && !(await getMeta(k)) && (await getMeta(key(x.sym, SRC[t])))) await derive(x.sym, SRC[t], null);
+    x.cache.set(k, await getBars(k));
   }
-  return barCache.get(k);
+  return x.cache.get(k);
 }
 function alignTo(src, vals, dst) {
   const out = Array(dst.length).fill(null); let j = -1;
@@ -1192,11 +1232,11 @@ function alignTo(src, vals, dst) {
   }
   return out;
 }
-async function onTf(sel, fn) {
-  const t = !sel || sel === 'chart' ? tf : sel, b = t === tf ? BARS : await barsOf(t);
+async function onTf(x, sel, fn) {
+  const t = !sel || sel === 'chart' ? x.tf : sel, b = t === x.tf ? x.bars : await barsOf(x, t);
   const r = fn(b);
-  if (t === tf) return r;
-  const o = {}; for (const id in r) o[id] = r[id] ? alignTo(b, r[id], BARS) : null;
+  if (t === x.tf) return r;
+  const o = {}; for (const id in r) o[id] = r[id] ? alignTo(b, r[id], x.bars) : null;
   return o;
 }
 
@@ -1210,11 +1250,11 @@ const ITYPES = {
       m3: true, m3t: 'SMA', m3l: 200, m3tf: '1D', m3s: 'close', c_m3: '#ff4fd8'},
     name: c => 'MA ' + [1, 2, 3].filter(i => c['m' + i]).map(i => c['m' + i + 'l'] + tfTag(c['m' + i + 'tf'])).join(' · '),
     plots: c => [1, 2, 3].map(i => ({id: 'm' + i, vis: 'm' + i, w: 2, label: 'MA ' + i + ' (' + c['m' + i + 't'] + ' ' + c['m' + i + 'l'] + tfTag(c['m' + i + 'tf']) + ')'})),
-    async calc(c) {
+    async calc(c, x) {
       const o = {};
       for (const i of [1, 2, 3]) {
         const id = 'm' + i;
-        if (c[id]) Object.assign(o, await onTf(c[id + 'tf'], b => ({[id]: MAF[c[id + 't']](b.map(SRCS[c[id + 's']]), Math.max(1, +c[id + 'l']))})));
+        if (c[id]) Object.assign(o, await onTf(x, c[id + 'tf'], b => ({[id]: MAF[c[id + 't']](b.map(SRCS[c[id + 's']]), Math.max(1, +c[id + 'l']))})));
       }
       return o;
     },
@@ -1227,7 +1267,7 @@ const ITYPES = {
       s_up: true, s_mid: true, s_lo: true, c_up: '#2f9bff', c_mid: '#ff8a00', c_lo: '#2f9bff', fill: true, c_fill: '#2f9bff'},
     name: c => 'KC ' + c.len + ' ' + c.mult + ' ' + c.src + tfTag(c.itf),
     plots: () => [{id: 'up', label: 'Upper', w: 1}, {id: 'mid', label: 'Basis', w: 1}, {id: 'lo', label: 'Lower', w: 1}],
-    calc: c => onTf(c.itf, b => {
+    calc: (c, x) => onTf(x, c.itf, b => {
       const mid = (c.exp ? ema : sma)(b.map(SRCS[c.src]), Math.max(1, +c.len)), tr = trOf(b);
       const rng = c.bs === 'True Range' ? tr : c.bs === 'Range' ? rma(b.map(x => x.h - x.l), Math.max(1, +c.len)) : rma(tr, Math.max(1, +c.atrLen));
       const band = s => mid.map((m, i) => m == null || rng[i] == null ? null : m + s * c.mult * rng[i]);
@@ -1247,7 +1287,7 @@ const ITYPES = {
       ...(c.ma !== 'None' ? [{id: 'ma', label: 'Smoothing', w: 1}] : []),
       ...(c.ma === 'SMA + Bollinger' ? [{id: 'bbu', label: 'Bollinger bands', col: 'bb', vis: 's_bb', w: 1, nolast: true}, {id: 'bbl', col: 'bb', vis: 's_bb', w: 1, nolast: true, nostyle: true}] : [])],
     levels: c => [['ob', 'Overbought', c.ob], ['os', 'Oversold', c.os], ['mid', 'Middle', 50]],
-    calc: c => onTf(c.itf, b => {
+    calc: (c, x) => onTf(x, c.itf, b => {
       const v = rsiOf(b.map(SRCS[c.src]), Math.max(1, +c.len)), o = {rsi: v};
       if (c.ma !== 'None') {
         const n = Math.max(1, +c.maLen), m = MAF[c.ma](v, n); o.ma = m;
@@ -1265,7 +1305,7 @@ const ITYPES = {
     name: c => 'Stoch RSI ' + c.k + ' ' + c.d + ' ' + c.rsiLen + ' ' + c.stLen + ' ' + c.src + tfTag(c.itf),
     plots: () => [{id: 'k', label: '%K', w: 2}, {id: 'd', label: '%D', w: 1}],
     levels: c => [['ob', 'Upper band', c.ob], ['os', 'Lower band', c.os], ['mid', 'Middle', 50]],
-    calc: c => onTf(c.itf, b => {
+    calc: (c, x) => onTf(x, c.itf, b => {
       const k = sma(stochOf(rsiOf(b.map(SRCS[c.src]), Math.max(1, +c.rsiLen)), Math.max(1, +c.stLen)), Math.max(1, +c.k));
       return {k, d: sma(k, Math.max(1, +c.d))};
     }),
@@ -1414,7 +1454,7 @@ ITYPES.td = {
     c_bs: '#00d5a0', c_ss: '#ff4d5e', c_bc: '#00e5ff', c_sc: '#ff9800'},
   name: c => 'TD Seq' + (IDATA.td && IDATA.td.sum ? ' · ' + IDATA.td.sum : ''),
   plots: () => [],
-  calc: async c => tdSeq(BARS, c),
+  calc: async (c, x) => tdSeq(x.bars, c),
   inputs: () => [['sLen', 'Setup length', 'num', {min: 2, max: 30}], ['sLook', 'Setup: compare close with N bars earlier', 'num', {min: 1, max: 20}],
     ['cLen', 'Countdown length', 'num', {min: 2, max: 40}], ['cLook', 'Countdown: compare with low/high N bars earlier', 'num', {min: 1, max: 20}],
     ['flip', 'Require price flip to start a setup', 'chk'], ['qual', 'Bar 13 must reach the close of bar 8 (else "+")', 'chk']],
@@ -1437,7 +1477,7 @@ ITYPES.macd = {
   plots: () => [{id: 'hist', kind: 'hist', col: 'hga', vis: 's_hist', label: 'Histogram', nolast: true},
     {id: 'macd', label: 'MACD', w: 2}, {id: 'sig', label: 'Signal', w: 1}],
   levels: () => [['zero', 'Zero line', 0]],
-  calc: c => onTf(c.itf, b => {
+  calc: (c, x) => onTf(x, c.itf, b => {
     const s = b.map(SRCS[c.src]), F = c.oscMA === 'SMA' ? sma : ema, S = c.sigMA === 'SMA' ? sma : ema;
     const f = F(s, Math.max(1, +c.fast)), sl = F(s, Math.max(1, +c.slow));
     const macd = f.map((v, i) => v == null || sl[i] == null ? null : v - sl[i]);
@@ -1586,10 +1626,10 @@ function putData(s, arr, cols) {   // cols: optional per-bar colours (histograms
   s.setData(d); LAST.set(s, d.length ? d[d.length - 1].value : null);
 }
 async function indData() {
-  const mine = BARS;
+  const mine = BARS, x = liveCtx();
   for (const k in RT) {
     let d = {};
-    try { d = await ITYPES[k].calc(INS[k]); } catch (e) { console.error('indicator ' + k, e); }
+    try { d = await ITYPES[k].calc(INS[k], x); } catch (e) { console.error('indicator ' + k, e); }
     if (BARS !== mine || !RT[k]) return;   // the chart changed meanwhile
     IDATA[k] = d;
     for (const id in RT[k].s) putData(RT[k].s[id], d[id], d[id + '_c']);
@@ -1780,6 +1820,135 @@ document.addEventListener('mousemove', scaleHover, true);
 document.addEventListener('mouseleave', () => el.classList.remove('sch'));
 if (localStorage.getItem('log0') === '1') ps().applyOptions({mode: LOGM()});
 
+/* ---------- Analysis data: every indicator for every symbol and timeframe, stored per bar ----------
+   Uses the current indicator settings, whether or not an indicator is shown on the chart.
+   Columns are <indicator>_<line>: ma3_m1..m3, kc_up/mid/lo, rsi_rsi/ma/bbu/bbl, srsi_k/d, macd_macd/sig/hist,
+   td_setup / td_countdown (signed counts: + = sell sequence in a rising market, - = buy sequence in a falling market),
+   td_perfect (1 = perfected setup), td_tdst_res / td_tdst_sup (active TDST levels). */
+const ANA_SKIP = /^(c_|s_)|^(on|hide|vals|pane|tfs|fill|setup|cd|perf|tdst|risk)$/;   // display-only settings
+const anaHash = () => JSON.stringify(IKEYS.map(k => [k, Object.keys(INS[k]).filter(x => !ANA_SKIP.test(x)).sort().map(x => [x, INS[k][x]])]));
+function tdColumns(d, n) {
+  const st = Array(n).fill(0), cd = Array(n).fill(0), pf = Array(n).fill(0), res = Array(n).fill(null), sup = Array(n).fill(null);
+  for (let i = 0; i < n; i++) {
+    const s = d.setup[i], c = d.cd[i];
+    if (s) { st[i] = s.dir === 's' ? s.n : -s.n; if (s.perf) pf[i] = 1; }
+    if (c && c.n !== '+') cd[i] = c.dir === 's' ? c.n : -c.n;
+  }
+  for (const L of d.tdst) for (let i = Math.max(0, L.from); i <= Math.min(n - 1, L.to); i++) (L.dir === 'b' ? res : sup)[i] = L.p;
+  return {td_setup: st, td_countdown: cd, td_perfect: pf, td_tdst_res: res, td_tdst_sup: sup};
+}
+// tail = only rewrite recent bars when settings are unchanged (older values never change: all indicators look backwards).
+// 45 days are always rewritten because a weekly or monthly indicator timeframe updates every bar of its forming period.
+async function computeAnalysis(sym, tail) {
+  const hash = anaHash();
+  let rowsWritten = 0;
+  for (const t of TFS) {
+    const k = key(sym, t);
+    if (SRC[t] && !(await getMeta(k)) && (await getMeta(key(sym, SRC[t])))) await derive(sym, SRC[t], null);
+    const bars = await getBars(k);
+    if (!bars.length) continue;
+    const x = {bars, tf: t, sym, cache: new Map()}, cols = {};
+    for (const ik of IKEYS) {
+      let d = null;
+      try { d = await ITYPES[ik].calc(INS[ik], x); } catch (e) { console.error('analysis', sym, t, ik, e); }
+      if (!d) continue;
+      if (ik === 'td') Object.assign(cols, tdColumns(d, bars.length));
+      else for (const id in d) if (Array.isArray(d[id]) && !id.endsWith('_c')) cols[ik + '_' + id] = d[id];
+    }
+    const am = await getMeta('ana|' + k);
+    let i0 = 0;
+    if (tail && am && am.hash === hash) {
+      const j = bars.findIndex(b => b.t >= am.last - 45 * 86400);
+      i0 = j < 0 ? 0 : Math.max(0, Math.min(j, bars.length - 50));
+    }
+    const names = Object.keys(cols), rows = [];
+    for (let i = i0; i < bars.length; i++) {
+      const r = {t: bars[i].t};
+      for (const nm of names) { const v = cols[nm][i]; r[nm] = v == null || !isFinite(v) ? null : +(+v).toPrecision(10); }
+      rows.push(r);
+    }
+    await putRows('ana', k, rows, {s: 'ana|' + k, last: bars[bars.length - 1].t, hash, n: bars.length, cols: names, at: Date.now()});
+    rowsWritten += rows.length;
+    await sleep(0);   // keep the page responsive between series
+  }
+  return rowsWritten;
+}
+
+/* ---------- One-time full-history import ---------- */
+let busy = false;
+const say = m => { $('st').textContent = m; };
+const ymd = t => new Date(t * 1000).toISOString().slice(0, 10);
+async function fullImport() {
+  if (busy) return;
+  if (!confirm('Download all available history for every symbol and calculate all indicators?\n\n' +
+    'Crypto hourly history goes back to 2015 and takes several minutes. Keep this page open until it says Done.')) return;
+  busy = true; $('rf').disabled = $('fh').disabled = true;
+  const errs = [], t0 = Date.now();
+  try {
+    for (const s of ordered()) {
+      for (const tf of ['1D', '1H']) {   // daily first: Coinbase hourly starts where the coin's daily history starts
+        say('Full history: ' + s.id + ' ' + tf + '...');
+        try {
+          await syncBase(s, tf, true, (at, n) => say('Full history: ' + s.id + ' ' + tf + ' ' + ymd(at) + ' (' + n.toLocaleString() + ' bars)'));
+        } catch (e) { errs.push(s.id + ' ' + tf + ': ' + e.message); }
+      }
+      say('Building timeframes: ' + s.id + '...'); await deriveAll(s.id);
+      say('Calculating indicators: ' + s.id + '...');
+      try { await computeAnalysis(s.id, false); } catch (e) { errs.push(s.id + ' indicators: ' + e.message); }
+    }
+    if (ghOK()) { say('Backing up to GitHub...'); try { await backup(); } catch (e) { errs.push('backup: ' + e.message); } }
+  } finally {
+    busy = false; $('rf').disabled = $('fh').disabled = false;
+  }
+  await show();
+  const mins = ((Date.now() - t0) / 60000).toFixed(1);
+  say((errs.length ? 'Done with problems (' + mins + ' min): ' + errs.join(' | ') : 'Done in ' + mins + ' min: full history and indicators stored'));
+  dataInfo();
+}
+
+/* ---------- Analysis export (CSV: prices + every indicator column) ---------- */
+async function exportCSV() {
+  const syms = $('xs').value === 'all' ? ordered().map(s => s.id) : [$('xs').value];
+  const tfs = $('xt').value === 'all' ? TFS : [$('xt').value];
+  say('Preparing CSV...');
+  const series = [], colSet = new Set();
+  for (const sym of syms) for (const t of tfs) {
+    const k = key(sym, t), am = await getMeta('ana|' + k);
+    if (!am) continue;
+    (am.cols || []).forEach(c => colSet.add(c));
+    series.push({sym, t, k});
+  }
+  if (!series.length) { say('No indicator data yet: tap Refresh or Download full history first'); return; }
+  const cols = [...colSet], q = v => v == null ? '' : v;
+  const out = ['symbol,timeframe,time_utc,unix,open,high,low,close,volume,' + cols.join(',')];
+  for (const {sym, t, k} of series) {
+    const bars = await getBars(k), ana = new Map((await getRows('ana', k)).map(a => [a.t, a]));
+    for (const b of bars) {
+      const a = ana.get(b.t) || {};
+      out.push([sym, t, new Date(b.t * 1000).toISOString().slice(0, 16).replace('T', ' '), b.t, b.o, b.h, b.l, b.c, b.v, ...cols.map(c => q(a[c]))].join(','));
+    }
+    await sleep(0);
+  }
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(new Blob([out.join('\n')], {type: 'text/csv'}));
+  a.download = 'charts-analysis-' + ($('xs').value) + '-' + ($('xt').value) + '.csv'; a.click();
+  say('Exported ' + (out.length - 1).toLocaleString() + ' rows, ' + cols.length + ' indicator columns');
+}
+// What is stored: first date and bar count per symbol (daily and hourly), and indicator rows
+async function dataInfo() {
+  const lines = [];
+  for (const s of ordered()) {
+    const parts = [];
+    for (const tf of ['1D', '1H']) {
+      const k = key(s.id, tf), n = await countRows('bars', k);
+      if (n) parts.push(tf + ' ' + n.toLocaleString() + ' from ' + ymd(await firstTime('bars', k)));
+    }
+    let an = 0; for (const t of TFS) an += await countRows('ana', key(s.id, t));
+    lines.push(s.id + ': ' + (parts.join(' · ') || 'no data') + (an ? ' · indicators ' + an.toLocaleString() + ' rows' : ''));
+  }
+  $('ainfo').textContent = lines.join('\n');
+}
+
 /* ---------- Sidebar quotes: latest 1D close and change vs previous 1D close ---------- */
 async function quotes() {
   const t0 = Math.floor(Date.now() / 1000) - 30 * 86400;
@@ -1916,6 +2085,7 @@ async function restore() {
       await putBars(k, bars, {s: k, last, sync: m ? m.sync : Date.now()});   // merges, never deletes
     }
     await deriveAll(s.id);
+    $('st').textContent = 'Calculating indicators: ' + s.id + '...'; await computeAnalysis(s.id, false);
   }
 }
 const guard = fn => async () => {
@@ -1944,7 +2114,7 @@ $('htf').onchange = e => { tf = e.target.value; e.target.blur(); show(); };   //
 document.querySelectorAll('#cts button').forEach(b => b.onclick = () => { ct = b.dataset.ct; localStorage.setItem('ct', ct); show(); });
 const toggle = open => document.body.classList.toggle('open', open);
 const dlg = open => document.body.classList.toggle('dlg', open);
-$('sg').onclick = () => { dinfo(); dlg(true); };
+$('sg').onclick = () => { dinfo(); dataInfo(); dlg(true); };
 $('mx').onclick = () => dlg(false);
 $('modal').onclick = e => { if (e.target === $('modal')) dlg(false); };
 new MutationObserver(() => { $('st2').textContent = $('st').textContent; }).observe($('st'), {childList: true, characterData: true, subtree: true});
@@ -1981,18 +2151,28 @@ document.addEventListener('keydown', e => {
 });
 
 $('rf').onclick = async () => {
+  if (busy) return;
+  busy = true;
   const seq = [SYMS.find(x => x.id === cur), ...ordered().filter(x => x.id !== cur)], errs = [];
-  $('rf').disabled = true;
-  for (const s of seq) {
-    $('st').textContent = 'Syncing ' + s.id + '...';
-    try { await sync(s); if (s.id === cur) await show(); }
-    catch (e) { errs.push(s.id + ': ' + e.message); }
-  }
-  if (ghOK()) { try { await backup(); } catch (e) { errs.push('backup: ' + e.message); } }
-  $('rf').disabled = false;
+  $('rf').disabled = $('fh').disabled = true;
+  try {
+    for (const s of seq) {
+      $('st').textContent = 'Syncing ' + s.id + '...';
+      try { await sync(s); if (s.id === cur) await show(); }
+      catch (e) { errs.push(s.id + ': ' + e.message); }
+      // Indicator values for every timeframe of this symbol (only recent bars are rewritten)
+      $('st').textContent = 'Calculating indicators: ' + s.id + '...';
+      try { await computeAnalysis(s.id, true); } catch (e) { errs.push(s.id + ' indicators: ' + e.message); }
+    }
+    if (ghOK()) { try { await backup(); } catch (e) { errs.push('backup: ' + e.message); } }
+  } finally { busy = false; $('rf').disabled = $('fh').disabled = false; }
   $('st').textContent = errs.length ? errs.join(' | ') : 'Up to date';
   await show();
 };
+$('fh').onclick = fullImport;
+$('xa').onclick = () => exportCSV().catch(e => say('Export failed: ' + e.message));
+[['all', 'All symbols'], ...SYMS.map(s => [s.id, s.name])].forEach(([v, t]) => $('xs').add(new Option(t, v)));
+[['all', 'All timeframes'], ...TFS.map(t => [t, t])].forEach(([v, t]) => $('xt').add(new Option(t, v)));
 $('cf').onclick = () => {
   const v = prompt('Cloudflare Worker URL (used for index, DXY and gold data):', localStorage.getItem(WK) || 'https://');
   if (v) localStorage.setItem(WK, v.trim());
@@ -2019,7 +2199,7 @@ $('fi').onchange = async e => {
     mergeDR(j.drawings);
     if (Array.isArray(j.order)) { order = j.order; localStorage.setItem('order', JSON.stringify(order)); renderSyms(); }
   }
-  for (const s of SYMS) await deriveAll(s.id);
+  for (const s of SYMS) { await deriveAll(s.id); say('Calculating indicators: ' + s.id + '...'); await computeAnalysis(s.id, false); }
   e.target.value = '';
   await show(); $('st').textContent = 'Imported';
 };
