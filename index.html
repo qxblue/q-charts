@@ -203,7 +203,7 @@ body.dlg #modal,body.idlg #imodal{display:flex}
   <div class="col"><button id="bk">Backup prices + drawings to GitHub</button><button id="rs">Restore prices + drawings from GitHub</button><button id="ex">Export file</button><button id="im">Import file</button></div>
   <p class="hint" id="dinfo"></p>
   <h3>History &amp; analysis</h3>
-  <div class="col"><button id="fh">Download full history + calculate indicators</button><button id="rp">Check &amp; repair data</button></div>
+  <div class="col"><button id="fh">Download full history + calculate indicators</button><button id="rp">Check &amp; repair data</button><button id="ab">Back up indicator data to GitHub now</button></div>
   <div class="xrow"><select id="xs" aria-label="Symbol"></select><select id="xt" aria-label="Timeframe"></select><button id="xa">Export CSV</button></div>
   <p class="hint" id="ainfo"></p>
   <h3>Setup</h3>
@@ -212,6 +212,7 @@ body.dlg #modal,body.idlg #imodal{display:flex}
   <div class="col"><button id="spu">Use this device's settings on all devices</button><button id="spl">Load settings from GitHub</button></div>
   <p class="hint" id="sinfo"></p>
   <p id="st2"></p><p id="sync"></p>
+  <p class="hint">Charts by <a href="https://www.tradingview.com/lightweight-charts/" target="_blank" rel="noopener" style="color:var(--acc)">TradingView Lightweight Charts™</a> (Apache 2.0 licence). Market data: Yahoo Finance, Coinbase, Bitstamp, Binance.</p>
   <p class="hint">Keys: M menu, 1-7 timeframe, Alt+G go to date, C candles/line, R refresh, A auto scale, L log scale, D drawing tools, T trend, Y ray, H horizontal, V vertical, B rectangle, F fib, N text, G magnet, Del delete drawing, Esc cancel/close</p>
 </div></div>
 <div id="err" title="Details are in the browser console (F12)"></div>
@@ -486,7 +487,8 @@ const el = $('chart');
 const LC = LightweightCharts;
 const chart = LC.createChart(el, {
   autoSize: true,
-  layout: {background: {color: '#000000'}, textColor: '#7f8b99', panes: {separatorColor: '#23272d', separatorHoverColor: 'rgba(255,180,0,.25)', enableResize: true}},
+  layout: {background: {color: '#000000'}, textColor: '#7f8b99', attributionLogo: false,   // credit is shown in Settings instead
+    panes: {separatorColor: '#23272d', separatorHoverColor: 'rgba(255,180,0,.25)', enableResize: true}},
   grid: {vertLines: {visible: false}, horzLines: {visible: false}},   // no horizontal grid lines
   crosshair: {mode: LC.CrosshairMode.Normal},                        // follow the pointer, don't snap to open/close
   rightPriceScale: {borderColor: '#23272d', autoScale: true, scaleMargins: {top: 0.08, bottom: 0.08}, minimumWidth: 64},
@@ -1516,22 +1518,22 @@ function paintTD(c, D, o) {
   // Numbers get a thin dark outline so they stay readable on top of candles and lines
   const txt = (t, x, y, col) => { c.lineWidth = 3; c.strokeStyle = 'rgba(0,0,0,.85)'; c.lineJoin = 'round'; c.strokeText(t, x, y); c.fillStyle = col; c.fillText(t, x, y); };
   c.save();
-  // Lines: TDST (solid) and risk levels (dashed). The label sits on a dark tag just left of where the line starts,
-  // so candles and numbers at the start of the line don't cover it.
+  // Lines: TDST (solid) and risk levels (dashed). The label is small and sits just above the middle of the visible part of
+  // the line, on a light see-through backing, so it covers as little of the candles and numbers as possible.
   const hline = (L, col, dash, tag) => {
     if (L.to < i0 || L.from > i1) return;
     const y = s.priceToCoordinate(L.p); if (y == null) return;
     const x1 = X(L.from), x2 = X(L.to);
     c.strokeStyle = col; c.lineWidth = 1.5; c.setLineDash(dash); c.globalAlpha = 0.85;
     c.beginPath(); c.moveTo(x1, y); c.lineTo(x2, y); c.stroke();
-    c.setLineDash([]); c.globalAlpha = 1; c.font = font(700, 11);
-    const pad = 5, w = c.measureText(tag).width + 2 * pad, hh = 17;
-    let lx = x1 - sp * 0.8 - w;              // just left of the line start
-    if (lx < 2) lx = Math.max(2, x1) + 4;    // no room there: at the start of the line instead
-    c.fillStyle = 'rgba(0,0,0,.8)'; c.beginPath();
-    if (c.roundRect) c.roundRect(lx, y - hh / 2, w, hh, 4); else c.rect(lx, y - hh / 2, w, hh);
-    c.fill(); c.strokeStyle = col; c.lineWidth = 1; c.stroke();
-    c.fillStyle = col; c.textAlign = 'left'; c.textBaseline = 'middle'; c.fillText(tag, lx + pad, y + 0.5);
+    c.setLineDash([]); c.globalAlpha = 1; c.font = font(600, 10);
+    const pad = 3, w = c.measureText(tag).width + 2 * pad, hh = 13;
+    const xa = Math.max(x1, 0), xb = Math.min(x2, GM.pw);
+    const lx = xb - xa > w + 8 ? (xa + xb) / 2 - w / 2 : xa + 2;   // centred; a very short visible piece: at its start
+    c.fillStyle = 'rgba(0,0,0,.55)'; c.beginPath();
+    if (c.roundRect) c.roundRect(lx, y - hh - 2, w, hh, 3); else c.rect(lx, y - hh - 2, w, hh);
+    c.fill();
+    c.fillStyle = col; c.textAlign = 'left'; c.textBaseline = 'middle'; c.fillText(tag, lx + pad, y - 2 - hh / 2 + 0.5);
   };
   if (o.tdst) for (const L of D.tdst) hline(L, L.dir === 'b' ? o.c_ss : o.c_bs, [], L.dir === 'b' ? 'TDST resistance' : 'TDST support');
   if (o.risk) for (const L of D.risk) hline(L, L.dir === 'b' ? o.c_bs : o.c_ss, [5, 4], 'Risk' + (L.cd ? ' (13)' : ' (9)'));
@@ -2090,6 +2092,7 @@ async function fullImport() {
   const mins = ((Date.now() - t0) / 60000).toFixed(1);
   say((errs.length ? 'Done with problems (' + mins + ' min): ' + errs.join(' | ') : 'Done in ' + mins + ' min: full history and indicators stored'));
   dataInfo();
+  if (ghOK()) setTimeout(() => backupAnalysis(true).catch(e => say('Indicator data backup: ' + e.message)), 3000);   // all indicator files, in the background
 }
 
 /* ---------- Check & repair stored prices ----------
@@ -2135,8 +2138,12 @@ async function repairData(quiet) {
           if (s.src === 'c') {
             const cbFirst = +localStorage.getItem((tf === '1H' ? 'cbFirstH_' : 'cbFirst_') + s.id) || TMIN;
             const all = await getBars(k, cbFirst), bad = [];
-            for (let i = 1; i < all.length && all[i].t < from; i++)
-              if (all[i].t - all[i - 1].t === B.g && Math.abs(all[i].o / all[i - 1].c - 1) > 0.02) bad.push(all[i - 1].t);
+            for (let i = 1; i < all.length && all[i].t < from; i++) {
+              const gap = all[i].t - all[i - 1].t;
+              if (gap === B.g && Math.abs(all[i].o / all[i - 1].c - 1) > 0.02) bad.push(all[i - 1].t);
+              // missing bars: Coinbase sometimes fills hours in later (seen for SOL), so ask again; real outages simply stay empty
+              else if (gap > B.g) for (let t = all[i - 1].t + B.g; t < all[i].t && t <= all[i - 1].t + 48 * B.g; t += B.g) bad.push(t);
+            }
             // re-download around each suspicious join, merging nearby ones into one request
             for (let j = 0; j < bad.length && j < 400;) {
               const a = bad[j] - 2 * B.g; let b = bad[j] + 3 * B.g;
@@ -2162,6 +2169,7 @@ async function repairData(quiet) {
   const msg = (report.length ? 'Data check: ' + report.join(' | ') : 'Data check: all prices match the sources') + (errs.length ? ' | problems: ' + errs.join(' | ') : '');
   say(msg);
   if (!quiet || report.length) console.log(msg);
+  if (report.length && ghOK()) setTimeout(() => backupAnalysis(true).catch(e => say('Indicator data backup: ' + e.message)), 3000);
   return report;
 }
 
@@ -2385,6 +2393,86 @@ function syncInfo() {
     : 'Settings sync between devices is on' + (at ? ' · last synced ' + new Date(at).toLocaleString([], f) : '') + '. The newest change wins.';
 }
 
+/* ---------- Indicator values in the GitHub backup (for analysis) ----------
+   data/analysis/<SYMBOL>/<TF>/<period>.csv: prices, volume and every indicator column (same layout as Export CSV).
+   One file per year for 1H/4H/12H and per decade for 1D/3D/1W/1M, so a backup only re-uploads the recent files.
+   Runs at most once a day (in the background after Refresh), after a full-history import or repair, or on request. */
+const anaPart = (tf, t) => { const y = new Date(t * 1000).getUTCFullYear(); return INTRA.includes(tf) ? String(y) : Math.floor(y / 10) * 10 + 's'; };
+const csvHead = cols => 'symbol,timeframe,time_utc,unix,open,high,low,close,volume' + (cols.length ? ',' + cols.join(',') : '');
+const csvRow = (sym, tf, b, a, cols) => [sym, tf, new Date(b.t * 1000).toISOString().slice(0, 16).replace('T', ' '), b.t, b.o, b.h, b.l, b.c, b.v,
+  ...cols.map(c => a[c] == null ? '' : a[c])].join(',');
+async function analysisFiles(sym, tf) {   // Map period -> CSV lines, or null when no indicator values are stored
+  const k = key(sym, tf), am = await getMeta('ana|' + k);
+  if (!am || !am.cols) return null;
+  const cols = am.cols, ana = new Map((await getRows('ana', k)).map(a => [a.t, a])), parts = new Map();
+  for (const b of await getBars(k)) {
+    const p = anaPart(tf, b.t);
+    if (!parts.has(p)) parts.set(p, [csvHead(cols)]);
+    parts.get(p).push(csvRow(sym, tf, b, ana.get(b.t) || {}, cols));
+  }
+  return parts;
+}
+async function ghPutKnown(path, text, msg) {   // upload, reusing the file's sha from our last upload (saves a request per file)
+  const shaKey = 'bkasha_' + path, put = sha => gh(path, {method: 'PUT', body: JSON.stringify({message: msg, content: b64(text), ...(sha ? {sha} : {})})});
+  let r = await put(localStorage.getItem(shaKey));
+  if (r.status === 409 || r.status === 422) {   // sha unknown or outdated: look it up and try again
+    const g = await gh(path);
+    if (!g.ok && g.status !== 404) throw new Error('GitHub ' + g.status);
+    r = await put(g.ok ? (await g.json()).sha : null);
+  }
+  if (!r.ok) throw new Error('GitHub ' + r.status);
+  const j = await r.json().catch(() => null);
+  if (j && j.content && j.content.sha) localStorage.setItem(shaKey, j.content.sha);
+}
+const ANA_README = `# Indicator data
+
+One CSV per symbol, timeframe and period: \`<SYMBOL>/<TIMEFRAME>/<period>.csv\` (a year for 1H/4H/12H, a decade for 1D/3D/1W/1M).
+Times are UTC; \`unix\` is seconds. Values use the indicator settings at the time of calculation.
+
+| Columns | Meaning |
+|---|---|
+| open, high, low, close, volume | price bar |
+| ma3_m1, ma3_m2, ma3_m3 | the three moving averages (default SMA 21 on 1W, SMA 50 on 1D, SMA 200 on 1D) |
+| kc_up, kc_mid, kc_lo | Keltner Channels upper / basis / lower |
+| rsi_rsi, rsi_ma, rsi_bbu, rsi_bbl | RSI, its smoothing line, Bollinger bands on the smoothing (when enabled) |
+| srsi_k, srsi_d | Stochastic RSI %K and %D |
+| macd_macd, macd_sig, macd_hist | MACD line, signal line, histogram |
+| td_setup | TD Sequential setup count: +n = sell setup (rising market), -n = buy setup (falling market), 0 = none |
+| td_countdown | TD countdown count, same sign convention (13 = potential exhaustion) |
+| td_perfect | 1 = perfected setup bar |
+| td_tdst_res, td_tdst_sup | active TDST resistance / support level |
+
+Empty cells: not enough history yet for that indicator (warm-up).
+`;
+let anaBusy = false;
+async function backupAnalysis(force) {
+  if (!ghOK() || anaBusy) return 0;
+  const today = new Date().toISOString().slice(0, 10);
+  if (!force && localStorage.getItem('anaBkDay') === today) return 0;
+  anaBusy = true;
+  let up = 0;
+  try {
+    for (const s of ordered()) for (const tf of TFS) {
+      const parts = await analysisFiles(s.id, tf);
+      if (!parts) continue;
+      for (const [p, lines] of parts) {
+        const path = 'data/analysis/' + s.id + '/' + tf + '/' + p + '.csv', text = lines.join('\n') + '\n', sg = text.length + ':' + hash(text);
+        if (localStorage.getItem('bka_' + path) === sg) continue;
+        say('Backing up indicator data: ' + s.id + ' ' + tf + ' ' + p + '...');
+        await ghPutKnown(path, text, 'indicator data ' + s.id + ' ' + tf + ' ' + p);
+        localStorage.setItem('bka_' + path, sg); up++;
+        await sleep(1100);   // GitHub limits how quickly files can be written
+      }
+      await sleep(0);
+    }
+    const rs = String(hash(ANA_README));
+    if (localStorage.getItem('bka_readme') !== rs) { await ghPutKnown('data/analysis/README.md', ANA_README, 'indicator data: column guide'); localStorage.setItem('bka_readme', rs); }
+    localStorage.setItem('anaBkDay', today);
+  } finally { anaBusy = false; }
+  say(up ? 'Indicator data backed up: ' + up + ' file' + (up > 1 ? 's' : '') + ' updated' : 'Indicator data backup is up to date');
+  return up;
+}
+
 async function backup() {
   for (const s of SYMS) for (const t of Object.keys(BASES)) {
     const bars = await getBars(key(s.id, t));
@@ -2509,9 +2597,11 @@ $('rf').onclick = async () => {
   $('st').textContent = errs.length ? errs.join(' | ') : 'Up to date';
   await show();
   if (!localStorage.getItem('repairedV1')) await repairData(true);   // one-time check of stored prices after this update
+  if (ghOK()) backupAnalysis().catch(e => say('Indicator data backup: ' + e.message));   // at most once a day, in the background
 };
 $('fh').onclick = fullImport;
 $('rp').onclick = () => repairData(false);
+$('ab').onclick = () => { if (!ghOK()) { say('Tap GitHub setup first'); return; } backupAnalysis(true).catch(e => say('Indicator data backup: ' + e.message)); };
 $('xa').onclick = () => exportCSV().catch(e => say('Export failed: ' + e.message));
 [['all', 'All symbols'], ...SYMS.map(s => [s.id, s.name])].forEach(([v, t]) => $('xs').add(new Option(t, v)));
 [['all', 'All timeframes'], ...TFS.map(t => [t, t])].forEach(([v, t]) => $('xt').add(new Option(t, v)));
