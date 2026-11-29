@@ -25,9 +25,8 @@ button.on{background:var(--acc);border-color:var(--acc);color:#1a1405;font-weigh
 body.draw #db{background:var(--acc);border-color:var(--acc);color:#1a1405;opacity:1}
 #hud{position:fixed;z-index:5;top:calc(env(safe-area-inset-top,0px) + 10px);left:calc(env(safe-area-inset-left,0px) + 58px);pointer-events:none;white-space:nowrap;text-shadow:0 0 6px #000,0 0 6px #000}
 #px{font-size:19px;font-variant-numeric:tabular-nums;margin:0 8px}
-#htf{display:flex;gap:3px;margin-top:4px;pointer-events:auto}
-#htf button{padding:2px 7px;font-size:12px;border-radius:6px;background:rgba(0,0,0,.6);text-shadow:none}
-#htf button.on{background:var(--acc)}
+#htf{pointer-events:auto;margin-left:10px;font:inherit;font-size:14px;font-weight:600;color:var(--acc);background:rgba(0,0,0,.6);border:1px solid var(--line);border-radius:6px;padding:2px 4px;vertical-align:2px;text-shadow:none;cursor:pointer}
+#htf option{background:#0b0d10;color:var(--tx)}
 .up{color:var(--up)}.dn{color:var(--dn)}
 #dt{position:fixed;z-index:10;top:calc(env(safe-area-inset-top,0px) + 104px);left:calc(env(safe-area-inset-left,0px) + 8px);display:none;flex-direction:column;gap:4px}
 body.draw #dt{display:flex}
@@ -42,16 +41,14 @@ body.open #side{transform:none}
 h3{margin:14px 0 6px;font-size:11px;letter-spacing:.08em;text-transform:uppercase;color:var(--mute)}
 h3:first-child{margin-top:0}
 h3.hrow{display:flex;justify-content:space-between;align-items:center}
-#eo{padding:2px 8px;font-size:11px;letter-spacing:0;text-transform:none;color:var(--tx)}
+h3 .hh{letter-spacing:0;text-transform:none;font-weight:400}
 #tfs{display:grid;grid-template-columns:repeat(7,1fr);gap:4px}
 #tfs button{padding:6px 0;font-size:13px}
 #cts{display:grid;grid-template-columns:1fr 1fr;gap:4px;margin-top:4px}
 #cts button{padding:5px 0;font-size:13px}
 #syms{display:grid;gap:4px}
-#syms .sr{display:flex;gap:4px}
-#syms .sr>button[data-id]{flex:1;min-width:0}
-#syms button[data-id]{display:flex;align-items:baseline;gap:8px;text-align:left;padding:9px 10px;font-weight:400}
-#syms .mv{width:36px;padding:0;flex:none}
+#syms button{display:flex;align-items:baseline;gap:8px;text-align:left;padding:9px 10px;font-weight:400;-webkit-user-select:none;user-select:none;-webkit-touch-callout:none}
+#syms button.drag{border-color:var(--acc);background:#1b1608;box-shadow:0 6px 18px rgba(0,0,0,.7);transform:scale(1.02);cursor:grabbing}
 #syms .n{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 #syms .p,#syms .c{font-variant-numeric:tabular-nums}
 #syms .c{width:62px;text-align:right;font-size:13px}
@@ -72,7 +69,7 @@ body.dlg #modal{display:flex}
 <main id="chart"></main>
 <button id="mb" aria-label="Menu">&#9776;</button>
 <button id="db" aria-label="Drawing tools" title="Drawing tools (D)">&#9998;</button>
-<div id="hud"><div><b id="nm"></b><span id="px"></span><span id="chg"></span></div><div id="htf"></div></div>
+<div id="hud"><b id="nm"></b><span id="px"></span><span id="chg"></span><select id="htf" aria-label="Timeframe"></select></div>
 <div id="dt">
   <button data-tool="cursor" title="Cursor / select (Esc)"><svg viewBox="0 0 20 20"><path d="M5 3l10 6-4.5 1.2L13 16l-2 1-2.5-5.6L5 14z"/></svg></button>
   <button data-tool="trend" title="Trend line (T)"><svg viewBox="0 0 20 20"><path d="M4 16L16 4"/><circle cx="4" cy="16" r="1.8"/><circle cx="16" cy="4" r="1.8"/></svg></button>
@@ -90,7 +87,7 @@ body.dlg #modal{display:flex}
   <div id="sc">
     <h3>Timeframe</h3><div id="tfs"></div>
     <div id="cts"><button data-ct="candle">Candles</button><button data-ct="line">Line</button></div>
-    <h3 class="hrow"><span>Symbols, 1D close</span><button id="eo">Reorder</button></h3><div id="syms"></div>
+    <h3 class="hrow"><span>Symbols, 1D close</span><span class="hh">hold &amp; drag to reorder</span></h3><div id="syms"></div>
   </div>
   <div id="sb"><p id="st"></p><div class="row"><button id="rf">Refresh</button><button id="sg">Settings</button></div></div>
 </aside>
@@ -531,7 +528,8 @@ $('db').onclick = () => toggleDraw();
 /* ---------- View ---------- */
 function marks() {
   document.querySelectorAll('#syms button[data-id]').forEach(b => b.classList.toggle('on', b.dataset.id === cur));
-  document.querySelectorAll('#tfs button, #htf button').forEach(b => b.classList.toggle('on', b.dataset.tf === tf));
+  document.querySelectorAll('#tfs button').forEach(b => b.classList.toggle('on', b.dataset.tf === tf));
+  $('htf').value = tf;
   document.querySelectorAll('#cts button').forEach(b => b.classList.toggle('on', b.dataset.ct === ct));
   document.querySelectorAll('#dt button[data-tool]').forEach(b => b.classList.toggle('on', b.dataset.tool === tool));
 }
@@ -585,35 +583,58 @@ async function quotes() {
 }
 
 /* ---------- Symbol list with custom order ---------- */
-let editOrder = false;
+let sd = null, sdEnd = 0;   // symbol drag state
 function renderSyms() {
-  const box = $('syms'), list = ordered();
+  const box = $('syms');
   box.innerHTML = '';
-  list.forEach((s, i) => {
-    const row = document.createElement('div'); row.className = 'sr';
+  ordered().forEach(s => {
     const b = document.createElement('button');
     b.dataset.id = s.id; b.innerHTML = '<span class="n">' + LBL[s.id] + '</span><span class="p"></span><span class="c"></span>';
-    b.onclick = () => { cur = s.id; show(); };
-    row.appendChild(b);
-    if (editOrder) [['▲', -1], ['▼', 1]].forEach(([g, dl]) => {
-      const m = document.createElement('button');
-      m.className = 'mv'; m.textContent = g; m.disabled = i + dl < 0 || i + dl >= list.length;
-      m.onclick = () => moveSym(s.id, dl);
-      row.appendChild(m);
-    });
-    box.appendChild(row);
+    b.onclick = () => { if (Date.now() - sdEnd < 350) return; cur = s.id; show(); };   // ignore the click that ends a drag
+    box.appendChild(b);
   });
-  $('eo').textContent = editOrder ? 'Done' : 'Reorder';
   marks(); quotes();
 }
-function moveSym(id, dl) {
-  const ids = ordered().map(s => s.id), i = ids.indexOf(id), j = i + dl;
-  if (j < 0 || j >= ids.length) return;
-  [ids[i], ids[j]] = [ids[j], ids[i]];
-  order = ids; localStorage.setItem('order', JSON.stringify(ids));
-  renderSyms();
+// Mouse: press and move to drag. Touch: hold ~0.25 s, then drag (a quick swipe still scrolls the list).
+$('syms').addEventListener('pointerdown', e => {
+  const b = e.target.closest('#syms button[data-id]');
+  if (!b || e.button) return;
+  sd = {b, pid: e.pointerId, x0: e.clientX, y0: e.clientY, on: false, touch: e.pointerType !== 'mouse'};
+  if (sd.touch) sd.timer = setTimeout(() => { if (sd && !sd.on) startSD(); }, 250);
+});
+function startSD() {
+  sd.on = true; sd.b.classList.add('drag');
+  if (navigator.vibrate) navigator.vibrate(10);
 }
-$('eo').onclick = () => { editOrder = !editOrder; renderSyms(); };
+function endSD() {
+  if (!sd) return;
+  clearTimeout(sd.timer);
+  if (sd.on) {
+    sd.b.classList.remove('drag'); sdEnd = Date.now();
+    order = [...$('syms').children].map(b => b.dataset.id);
+    localStorage.setItem('order', JSON.stringify(order));
+    schedBk();
+  }
+  sd = null;
+}
+window.addEventListener('pointermove', e => {
+  if (!sd || e.pointerId !== sd.pid) return;
+  if (!sd.on) {
+    const dist = Math.hypot(e.clientX - sd.x0, e.clientY - sd.y0);
+    if (sd.touch) { if (dist > 8) { clearTimeout(sd.timer); sd = null; } return; }   // moved before the hold: it's a scroll
+    if (dist < 5) return;
+    startSD();
+  }
+  const box = $('syms'), rows = [...box.children].filter(r => r !== sd.b);
+  const next = rows.find(r => { const q = r.getBoundingClientRect(); return e.clientY < q.top + q.height / 2; });
+  if ((next || null) !== sd.b.nextElementSibling) box.insertBefore(sd.b, next || null);
+  const sc = $('sc'), q = sc.getBoundingClientRect();   // scroll the list when dragging near its edges
+  if (e.clientY < q.top + 30) sc.scrollTop -= 8; else if (e.clientY > q.bottom - 30) sc.scrollTop += 8;
+});
+window.addEventListener('pointerup', endSD);
+window.addEventListener('pointercancel', endSD);
+$('syms').addEventListener('touchmove', e => { if (sd && sd.on) e.preventDefault(); }, {passive: false});
+$('syms').addEventListener('contextmenu', e => e.preventDefault());
 
 /* ---------- GitHub backup (base series 1H and 1D, plus drawings; derived series are rebuilt) ---------- */
 const ghOK = () => localStorage.getItem('ghRepo') && localStorage.getItem('ghToken');
@@ -692,11 +713,13 @@ $('bk').onclick = guard(backup);
 $('rs').onclick = guard(restore);
 
 /* ---------- UI ---------- */
-TFS.forEach(t => ['tfs', 'htf'].forEach(box => {
+TFS.forEach(t => {
   const b = document.createElement('button');
   b.textContent = t; b.dataset.tf = t; b.onclick = () => { tf = t; show(); };
-  $(box).appendChild(b);
-}));
+  $('tfs').appendChild(b);
+  $('htf').add(new Option(t, t));
+});
+$('htf').onchange = e => { tf = e.target.value; e.target.blur(); show(); };   // blur so 1-7 / C keys stay global
 document.querySelectorAll('#cts button').forEach(b => b.onclick = () => { ct = b.dataset.ct; localStorage.setItem('ct', ct); show(); });
 const toggle = open => document.body.classList.toggle('open', open);
 const dlg = open => document.body.classList.toggle('dlg', open);
@@ -705,6 +728,12 @@ $('mx').onclick = () => dlg(false);
 $('modal').onclick = e => { if (e.target === $('modal')) dlg(false); };
 new MutationObserver(() => { $('st2').textContent = $('st').textContent; }).observe($('st'), {childList: true, characterData: true, subtree: true});
 $('mb').onclick = () => toggle();
+// Close the sidebar on any click/tap outside it. That tap only closes it, so it doesn't also pan the chart or place a drawing.
+document.addEventListener('pointerdown', e => {
+  if (!document.body.classList.contains('open') || e.target.closest('#side, #mb, #modal')) return;
+  toggle(false); swallow = false;
+  if (e.target.closest('#chart')) { e.stopPropagation(); e.preventDefault(); }
+}, true);
 document.addEventListener('keydown', e => {
   if (e.metaKey || e.ctrlKey || e.altKey) return;
   const k = e.key.toLowerCase();
