@@ -98,7 +98,7 @@ body.draw #dt{display:flex}
 #pop .tdel{margin-left:auto;padding:0 4px;color:var(--mute)}
 #pop .tdel:hover{color:var(--dn)}
 #pop .sepl{height:1px;background:#2c3138;margin:4px 2px}
-.scb{position:fixed;z-index:11;display:flex;gap:6px;justify-content:center;opacity:.55;transition:opacity .12s}
+.scb{position:fixed;z-index:11;display:flex;gap:6px;justify-content:center;opacity:0;pointer-events:none;transition:opacity .12s}
 .scb:hover,
 #chart.sch .scb{opacity:1;pointer-events:auto}
 .scb button{width:24px;height:24px;padding:0;font-size:12px;font-weight:700;line-height:1;border-radius:6px;border:0;background:#2a2e39;color:#d1d4dc;box-shadow:0 1px 4px rgba(0,0,0,.5)}
@@ -199,7 +199,7 @@ body.dlg #modal,body.idlg #imodal{display:flex}
 <div id="err" title="Details are in the browser console (F12)"></div>
 <input type="file" id="fi" accept=".json" hidden>
 
-<script src="https://cdn.jsdelivr.net/npm/lightweight-charts@5/dist/lightweight-charts.standalone.production.js" crossorigin="anonymous"></script>
+<script src="https://cdn.jsdelivr.net/npm/lightweight-charts@5.3.0/dist/lightweight-charts.standalone.production.js" crossorigin="anonymous"></script>
 <script>
 const $ = id => document.getElementById(id);
 const WK = 'workerUrl';
@@ -665,6 +665,7 @@ function loop() {
     const ts = chart.timeScale(), s = act();
     const k = [el.clientWidth, el.clientHeight, ts.logicalToCoordinate(0), ts.logicalToCoordinate(1), s.priceToCoordinate(100), s.priceToCoordinate(200),
       scaleW('right'), scaleW('left'), chart.panes().map(p => p.getHeight()).join('/')].join();
+    if (needSize) sizePanes();   // deferred until the chart has a real height
     if (dirty || k !== sig) { sig = k; dirty = false; render(); }
   } catch (e) { reportErr(e); }
 }
@@ -1426,6 +1427,39 @@ ITYPES.td = {
   hint: 'Numbers sit on the candles: buy sequences below, sell sequences above. 9 = the move is maturing; 13★ = potential exhaustion, not a buy/sell signal. ' +
     'Setup counts must be consecutive; countdown bars need not be. TDST lines end when price closes through them. On zoomed-out charts only 9 and 13 are shown.',
 };
+/* MACD: fast MA - slow MA, signal = MA of MACD, histogram = MACD - signal (coloured by side of zero and direction, like TradingView) */
+ITYPES.macd = {
+  long: 'MACD', overlay: false,
+  def: {on: true, vals: true, pane: 3, itf: 'chart', src: 'close', fast: 12, slow: 26, sig: 9, oscMA: 'EMA', sigMA: 'EMA',
+    s_hist: true, s_macd: true, s_sig: true, s_zero: true,
+    c_macd: '#2f9bff', c_sig: '#ff8a00', c_hga: '#00d5a0', c_hfa: '#7fe9cf', c_hgb: '#ff9aa6', c_hfb: '#ff4d5e', c_lv: LEVEL_C},
+  name: c => 'MACD ' + c.fast + ' ' + c.slow + ' ' + c.sig + ' ' + c.src + tfTag(c.itf),
+  plots: () => [{id: 'hist', kind: 'hist', col: 'hga', vis: 's_hist', label: 'Histogram', nolast: true},
+    {id: 'macd', label: 'MACD', w: 2}, {id: 'sig', label: 'Signal', w: 1}],
+  levels: () => [['zero', 'Zero line', 0]],
+  calc: c => onTf(c.itf, b => {
+    const s = b.map(SRCS[c.src]), F = c.oscMA === 'SMA' ? sma : ema, S = c.sigMA === 'SMA' ? sma : ema;
+    const f = F(s, Math.max(1, +c.fast)), sl = F(s, Math.max(1, +c.slow));
+    const macd = f.map((v, i) => v == null || sl[i] == null ? null : v - sl[i]);
+    const sig = S(macd, Math.max(1, +c.sig));
+    const hist = macd.map((v, i) => v == null || sig[i] == null ? null : v - sig[i]);
+    const hist_c = hist.map((v, i) => {   // rising/falling above zero, rising/falling below zero
+      if (v == null) return null;
+      const up = i > 0 && hist[i - 1] != null && v > hist[i - 1];
+      return v >= 0 ? (up ? c.c_hga : c.c_hfa) : (up ? c.c_hgb : c.c_hfb);
+    });
+    return {macd, sig, hist, hist_c};
+  }),
+  inputs: () => [['fast', 'Fast length', 'num', {min: 1, max: 500}], ['slow', 'Slow length', 'num', {min: 1, max: 500}], ['src', 'Source', 'sel', Object.keys(SRCS)],
+    ['sig', 'Signal smoothing', 'num', {min: 1, max: 100}], ['oscMA', 'Oscillator MA type', 'sel', ['EMA', 'SMA']], ['sigMA', 'Signal line MA type', 'sel', ['EMA', 'SMA']],
+    ['itf', 'Timeframe', 'sel', TFOPT]],
+  style: () => [
+    ['s_hist', 'Histogram', 'row', {chk: 's_hist', ctl: [['c_hga', 'col'], ['c_hfa', 'col'], ['c_hgb', 'col'], ['c_hfb', 'col']]}],
+    ['s_macd', 'MACD line', 'plot', 'c_macd'], ['s_sig', 'Signal line', 'plot', 'c_sig'],
+    ['s_zero', 'Zero line', 'row', {chk: 's_zero', ctl: [['c_lv', 'col']]}],
+    ['vals', 'Values in label', 'chk']],
+  hint: 'Histogram colours: rising above zero, falling above zero, rising below zero, falling below zero. Timeframe "Chart" follows the chart. Use ⋯ on the pane label to move or merge panes.',
+};
 const IKEYS = Object.keys(ITYPES);
 let INS = {};
 {
@@ -1462,31 +1496,37 @@ function paneAct(k, act) {   // TradingView-style: move pane up/down, merge with
   normPanes(); saveInd(); applyInd();
 }
 
-// Pane heights, remembered per pane content (e.g. "rsi" or "rsi+srsi")
-// Saved under a new key: earlier versions could record sizes taken mid-layout (all panes equal).
-// Sizes are now read from the panes' stretch factors, which are always current, instead of on-screen heights.
-localStorage.removeItem('paneH');
-let PH = {}; try { PH = JSON.parse(localStorage.getItem('paneH2') || '{}') || {}; } catch (e) {}
-let paneKeys = [];
+// Pane sizes (px) remembered per pane content, e.g. "rsi" or "macd+srsi". Saved under a new key: earlier versions could
+// record sizes taken while the chart had no height yet. Sizes are read from stretch factors and only trusted when sane.
+['paneH', 'paneH2'].forEach(k => localStorage.removeItem(k));
+const plotH = () => el.clientHeight - chart.timeScale().height() - (chart.panes().length - 1);   // height shared by all panes
+const saneH = v => isFinite(v) && v >= 40 && v <= 2000;
+let PH = {};
+try { const s = JSON.parse(localStorage.getItem('paneH3') || '{}') || {}; for (const k in s) if (saneH(s[k])) PH[k] = s[k]; } catch (e) {}
+let paneKeys = [], needSize = false;
 function paneSizes() {   // current pane heights in px, from stretch factors when available
-  const p = chart.panes(), H = el.clientHeight - chart.timeScale().height() - (p.length - 1);
+  const p = chart.panes(), H = plotH();
   if (!p[0].getStretchFactor) return p.map(x => x.getHeight());
-  const f = p.map(x => +x.getStretchFactor() || 1), sum = f.reduce((a, b) => a + b, 0);
+  const f = p.map(x => +x.getStretchFactor());
+  if (f.some(v => !(v > 0))) return p.map(x => x.getHeight());
+  const sum = f.reduce((a, b) => a + b, 0);
   return f.map(v => Math.round(v / sum * H));
 }
 function savePaneH() {
-  if (!paneKeys.length || chart.panes().length !== paneKeys.length + 1) return;
-  const px = paneSizes(); let ch = false;
-  paneKeys.forEach((g, i) => { const v = px[i + 1]; if (v > 20 && PH[g] !== v) { PH[g] = v; ch = true; } });
-  if (ch) localStorage.setItem('paneH2', JSON.stringify(PH));
+  if (needSize || !paneKeys.length || chart.panes().length !== paneKeys.length + 1 || plotH() < 150) return;
+  const px = paneSizes(), H = plotH(); let ch = false;
+  paneKeys.forEach((g, i) => { const v = px[i + 1]; if (saneH(v) && v <= H * 0.7 && PH[g] !== v) { PH[g] = v; ch = true; } });
+  if (ch) localStorage.setItem('paneH3', JSON.stringify(PH));
 }
 window.addEventListener('pointerup', () => setTimeout(savePaneH, 50));   // after dragging a pane separator
 function sizePanes() {
   const panes = chart.panes(), n = panes.length - 1;
-  if (!n) return;
-  const H = el.clientHeight - chart.timeScale().height() - n;
-  const def = Math.round(H * (n === 1 ? 0.24 : 0.19));
-  let want = paneKeys.map(g => Math.max(50, PH[g] || def));
+  if (!n) { needSize = false; return; }
+  const H = plotH();
+  if (H < 150) { needSize = true; return; }   // chart not laid out yet: size it on a later frame
+  needSize = false;
+  const def = Math.round(H * (n === 1 ? 0.24 : n === 2 ? 0.19 : 0.15));
+  let want = paneKeys.map(g => Math.min(Math.max(50, PH[g] || def), H * 0.5));
   const sum = want.reduce((a, b) => a + b, 0), cap = H * 0.7;
   if (sum > cap) want = want.map(v => Math.round(v * cap / sum));   // always leave room for the price pane
   want = [H - want.reduce((a, b) => a + b, 0), ...want];
@@ -1499,14 +1539,21 @@ const LAST = new Map();
 function syncSeries(k) {
   const T = ITYPES[k], c = INS[k], r = RT[k], plots = T.plots(c), ids = new Set(plots.map(p => p.id));
   for (const id in r.s) if (!ids.has(id)) { chart.removeSeries(r.s[id]); delete r.s[id]; }
+  r.k = r.k || {};
   for (const p of plots) {
-    const o = {color: c['c_' + (p.col || p.id)], lineWidth: p.w, title: '', priceScaleId: r.side, priceLineVisible: false,
-      lastValueVisible: !p.nolast, crosshairMarkerVisible: false, visible: !c.hide && plotOn(c, p),
+    const kind = p.kind || 'line';
+    if (r.s[p.id] && r.k[p.id] !== kind) { chart.removeSeries(r.s[p.id]); delete r.s[p.id]; }
+    const o = {color: c['c_' + (p.col || p.id)], title: '', priceScaleId: r.side, priceLineVisible: false,
+      lastValueVisible: !p.nolast, visible: !c.hide && plotOn(c, p),
       autoscaleInfoProvider: !T.overlay && c.fixed ? () => ({priceRange: {minValue: 0, maxValue: 100}}) : base => base()};
-    if (r.s[p.id]) r.s[p.id].applyOptions(o); else r.s[p.id] = chart.addSeries(LC.LineSeries, o, r.pane);
+    if (kind === 'line') Object.assign(o, {lineWidth: p.w, crosshairMarkerVisible: false});
+    else o.base = 0;   // histogram bars grow from zero; per-bar colours come with the data
+    if (r.s[p.id]) r.s[p.id].applyOptions(o);
+    else { r.s[p.id] = chart.addSeries(kind === 'hist' ? LC.HistogramSeries : LC.LineSeries, o, r.pane); r.k[p.id] = kind; }
   }
   r.pl.forEach(([s, l]) => { try { s.removePriceLine(l); } catch (e) {} }); r.pl = [];
-  const main = plots.length ? r.s[plots[0].id] : null;
+  const mp = plots.find(p => (p.kind || 'line') === 'line') || plots[0];   // level lines hang on a line plot
+  const main = mp ? r.s[mp.id] : null;
   if (T.levels && main) for (const [id, , v] of T.levels(c)) if (c['s_' + id] !== false)
     r.pl.push([main, main.createPriceLine({price: +v, color: hexA(c.c_lv, 0.6), lineWidth: 1, lineStyle: LC.LineStyle.Dashed, axisLabelVisible: false, title: ''})]);
 }
@@ -1533,8 +1580,9 @@ function buildInd() {
   sizePanes(); buildLegends(); dirty = true;
 }
 const tmOf = b => INTRA.includes(tf) ? b.t - TZ : b.t;
-function putData(s, arr) {
-  const d = arr ? arr.map((v, i) => v == null || !isFinite(v) || !BARS[i] ? null : {time: tmOf(BARS[i]), value: v}).filter(Boolean) : [];
+function putData(s, arr, cols) {   // cols: optional per-bar colours (histograms)
+  const d = arr ? arr.map((v, i) => v == null || !isFinite(v) || !BARS[i] ? null
+    : cols && cols[i] ? {time: tmOf(BARS[i]), value: v, color: cols[i]} : {time: tmOf(BARS[i]), value: v}).filter(Boolean) : [];
   s.setData(d); LAST.set(s, d.length ? d[d.length - 1].value : null);
 }
 async function indData() {
@@ -1544,7 +1592,7 @@ async function indData() {
     try { d = await ITYPES[k].calc(INS[k]); } catch (e) { console.error('indicator ' + k, e); }
     if (BARS !== mine || !RT[k]) return;   // the chart changed meanwhile
     IDATA[k] = d;
-    for (const id in RT[k].s) putData(RT[k].s[id], d[id]);
+    for (const id in RT[k].s) putData(RT[k].s[id], d[id], d[id + '_c']);
   }
   buildLegends(); legVals(); dirty = true;   // labels may show calculated status (TD Sequential)
 }
