@@ -14,8 +14,7 @@
 *{box-sizing:inherit}
 html,body{height:100%;margin:0;overflow:hidden}
 body{background:#000;color:var(--tx);font:15px/1.4 ui-rounded,"SF Pro Rounded",system-ui,sans-serif;padding:env(safe-area-inset-top,0px) env(safe-area-inset-right,0px) env(safe-area-inset-bottom,0px) env(safe-area-inset-left,0px)}
-#chart{position:relative;height:calc(100% - 30px)}
-#bbar{height:30px;display:flex;align-items:center;padding:0 6px;border-top:1px solid var(--line)}
+#chart{position:relative;height:100%}
 button{font:inherit;color:var(--tx);background:#000;border:1px solid var(--line);border-radius:8px;padding:8px 10px}
 button:active{background:var(--line)}
 button:disabled{opacity:.5}
@@ -57,8 +56,8 @@ body.draw #dt{display:flex}
 #pop .gorow{display:flex;gap:6px;margin-top:6px}
 #pop .gorow input{font:inherit;font-size:14px;color:var(--tx);background:#000;border:1px solid var(--line);border-radius:6px;padding:5px 8px;color-scheme:dark}
 #pop .gorow button{flex:1;padding:6px 10px;font-size:13px}
-#tbar{display:flex;gap:3px;align-items:center}
-#tbar button{height:22px;min-width:30px;padding:0 6px;font-size:12px;font-weight:600;border:0;border-radius:5px;background:transparent;color:var(--mute);display:flex;align-items:center;justify-content:center}
+#tbar{position:fixed;z-index:9;top:calc(env(safe-area-inset-top,0px) + 9px);display:flex;gap:2px;align-items:center;background:rgba(0,0,0,.6);border:1px solid var(--line);border-radius:8px;padding:2px}
+#tbar button{height:26px;min-width:32px;padding:0 7px;font-size:13px;font-weight:600;border:0;border-radius:5px;background:transparent;color:var(--mute);display:flex;align-items:center;justify-content:center}
 #tbar button:hover{background:#252a31;color:var(--tx)}
 #tbar .cal svg{width:16px;height:16px;stroke:currentColor;fill:none;stroke-width:1.6;stroke-linecap:round}
 #tbar .vs{width:1px;height:14px;background:#2c3138;margin:0 2px}
@@ -156,7 +155,6 @@ body.dlg #modal,body.idlg #imodal{display:flex}
 </head>
 <body>
 <main id="chart"></main>
-<div id="bbar"></div>
 <button id="mb" aria-label="Menu">&#9776;</button>
 <button id="db" aria-label="Drawing tools" title="Drawing tools (D)">&#9998;</button>
 <div id="hud"><b id="nm"></b><span id="px"></span><span id="chg"></span><select id="htf" aria-label="Timeframe"></select><button id="fx" title="Indicators">&#402;x</button></div>
@@ -783,7 +781,7 @@ function render() {
   c.setTransform(r, 0, 0, r, 0, 0); c.clearRect(0, 0, w, h);
 
   GM = geo();
-  for (const f of [dpSync, placeLegends, placeScaleBtns]) { try { f(); } catch (e) { reportErr(e); } }   // independent: one failing never hides the others
+  for (const f of [dpSync, placeLegends, placeScaleBtns, placeTbar]) { try { f(); } catch (e) { reportErr(e); } }   // independent: one failing never hides the others
   if (!GM) return;
   const {pw, ph, ox, fh} = GM;
   c.translate(ox, 0);
@@ -1903,7 +1901,7 @@ function openIndSet(k) {
   });
 }
 
-/* Bottom bar tools (left, below the time axis): quick ranges and "Go to date" with a calendar.
+/* Top-right tools (on the symbol line): quick ranges and "Go to date" with a calendar.
    2D = last 2 days of 1H candles, 1W = last week of 4H candles, 1M = last month of 1D candles. */
 const RANGES = [['2D', '1H', 2], ['1W', '4H', 7], ['1M', '1D', 30]];
 let gotoMark = null;   // {t, until}: brief highlight of the bar we jumped to
@@ -1911,7 +1909,11 @@ const tbar = h('div', {id: 'tbar'});
 RANGES.forEach(([lbl, t, days]) => tbar.append(h('button', {textContent: lbl, title: 'Last ' + (days === 2 ? '2 days' : days === 7 ? 'week' : 'month') + ' of ' + t + ' candles', onclick: () => setRange(t, days)})));
 const gotoBtn = h('button', {className: 'cal', title: 'Go to date (Alt+G)', innerHTML: '<svg viewBox="0 0 20 20"><rect x="3" y="4.5" width="14" height="12.5" rx="2"/><path d="M3 8.5h14M7 2.5v4M13 2.5v4"/></svg>', onclick: () => openGoto()});
 tbar.append(h('span', {className: 'vs'}), gotoBtn);
-$('bbar').append(tbar);   // bar below the chart: never covers the dates
+document.body.append(tbar);   // top right, on the symbol line, just left of the price scale
+function placeTbar() {   // keep it just left of the price scale
+  const r = el.getBoundingClientRect();
+  tbar.style.right = Math.max(4, window.innerWidth - r.right + scaleW('right') + 8) + 'px';
+}
 async function setRange(t, days) {
   if (tf !== t) { tf = t; await show(); }
   const n = BARS.length; if (!n) return;
