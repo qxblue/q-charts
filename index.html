@@ -76,7 +76,18 @@ body.draw #dt{display:flex}
 #ifm .tfl{grid-column:1/-1;display:grid;grid-template-columns:repeat(4,1fr);gap:8px}
 #ifm .tfl label{display:flex;gap:6px;align-items:center}
 #ifm .cbtn{height:28px;width:56px;border-radius:6px;border:1px solid rgba(255,255,255,.3);padding:0}
-#as{position:absolute;z-index:3;padding:2px 8px;font-size:12px;border-radius:6px;opacity:.85}
+.leg{text-shadow:0 0 4px #000,0 0 4px #000}
+.leg .v{font-weight:600}
+.leg .lt{opacity:.75;width:max-content;font-size:11px;padding:0 6px;pointer-events:auto;margin-left:2px}
+.leg .lt:hover{opacity:1}
+#ifm .pc{display:flex;gap:10px;align-items:center}
+#ifm .pc input[type=number]{width:72px}
+#ifm .cbtn.sm{width:44px;height:24px}
+.scb{position:absolute;right:0;z-index:5;display:flex;gap:3px;justify-content:center;opacity:0;pointer-events:none;transition:opacity .15s}
+#chart.sch .scb{opacity:1;pointer-events:auto}
+.scb button{height:20px;min-width:22px;padding:0 5px;font-size:11px;font-weight:700;border-radius:4px;background:#16191e;border:1px solid #2c3138;color:var(--mute);line-height:1}
+.scb button.on{background:var(--acc);border-color:var(--acc);color:#1a1405}
+@media (hover:none){.scb{opacity:.85;pointer-events:auto}}
 #side{position:fixed;z-index:20;top:0;bottom:0;left:0;width:min(320px,88vw);background:var(--panel);border-right:1px solid var(--line);display:flex;flex-direction:column;padding:calc(env(safe-area-inset-top,0px) + 58px) 12px calc(env(safe-area-inset-bottom,0px) + 12px);transform:translateX(-100%);transition:transform .2s}
 body.open #side{transform:none}
 #sc{flex:1;min-height:0;overflow-y:auto}
@@ -163,7 +174,7 @@ body.dlg #modal,body.idlg #imodal{display:flex}
   <h3>Setup</h3>
   <div class="col"><button id="cf">Worker URL</button><button id="gs">GitHub setup</button></div>
   <p id="st2"></p><p id="sync"></p>
-  <p class="hint">Keys: M menu, 1-7 timeframe, C candles/line, R refresh, A auto scale, D drawing tools, T trend, Y ray, H horizontal, V vertical, B rectangle, F fib, N text, G magnet, Del delete drawing, Esc cancel/close</p>
+  <p class="hint">Keys: M menu, 1-7 timeframe, C candles/line, R refresh, A auto scale, L log scale, D drawing tools, T trend, Y ray, H horizontal, V vertical, B rectangle, F fib, N text, G magnet, Del delete drawing, Esc cancel/close</p>
 </div></div>
 <input type="file" id="fi" accept=".json" hidden>
 
@@ -331,12 +342,6 @@ el.appendChild(cv);
 const ctx = cv.getContext('2d');
 
 // Auto-scale toggle (bottom right of the pane). Dragging the price axis turns it off; tap to turn it back on.
-const asb = document.createElement('button');
-asb.id = 'as'; asb.textContent = 'Auto'; asb.title = 'Auto scale (A)';
-el.appendChild(asb);
-const autoOn = () => ps().options().autoScale;
-const setAuto = on => { ps().applyOptions({autoScale: on}); dirty = true; };
-asb.onclick = () => setAuto(!autoOn());
 
 let bounds = [], T = [], G = 3600, GM = null, dirty = true, sig = '';
 
@@ -530,12 +535,9 @@ function render() {
   if (cv.width !== w * r || cv.height !== h * r) { cv.width = w * r; cv.height = h * r; cv.style.width = w + 'px'; cv.style.height = h + 'px'; }
   const c = ctx;
   c.setTransform(r, 0, 0, r, 0, 0); c.clearRect(0, 0, w, h);
-  const mainH = chart.panes()[0].getHeight();
-  asb.style.right = ps().width() + 6 + 'px';
-  asb.style.top = Math.max(0, mainH - 28) + 'px';   // bottom right of the price pane
-  asb.classList.toggle('on', autoOn());
+
   GM = geo();
-  dpSync(); placeLegends();
+  dpSync(); placeLegends(); placeScaleBtns();
   if (!GM) return;
   const {pw, ph, ox, fh} = GM;
   c.translate(ox, 0);
@@ -550,6 +552,8 @@ function render() {
   c.setLineDash([]);
   c.restore();
   c.save(); c.beginPath(); c.rect(0, 0, pw, ph); c.clip();     // drawings stay in the price pane
+  const kc = INS.kc;
+  if (RT.kc && IDATA.kc && kc.fill !== false && !kc.hide) fillBand(c, IDATA.kc.up, IDATA.kc.lo, kc.c_fill);
   for (const d of mine()) {
     if (vis(d)) paint(c, d, d.id === sel);
     else if (d.id === sel) { c.globalAlpha = 0.35; paint(c, d, true); c.globalAlpha = 1; }   // hidden here, but still being edited
@@ -561,7 +565,7 @@ function render() {
 function loop() {
   const ts = chart.timeScale(), s = act();
   const k = [el.clientWidth, el.clientHeight, ts.logicalToCoordinate(0), ts.logicalToCoordinate(1), s.priceToCoordinate(100), s.priceToCoordinate(200),
-    ps().width(), chart.priceScale('left', 0).width(), chart.panes()[0].getHeight()].join();
+    ps().width(), chart.priceScale('left', 0).width(), chart.panes().map(p => p.getHeight()).join('/')].join();
   if (dirty || k !== sig) { sig = k; dirty = false; render(); }
   requestAnimationFrame(loop);
 }
@@ -589,7 +593,7 @@ function commit() {
 // Capture phase, so a press on a drawing (or while a tool is active) never reaches the chart's pan handler.
 el.addEventListener('pointerdown', e => {
   swallow = false;
-  if (e.button || e.target === asb) return;
+  if (e.button || e.target.closest('.scb, .leg')) return;
   GM = geo(); if (!GM) return;
   const p = pos(e);
   if (p.x < 0 || p.y < 0 || p.x >= GM.pw || p.y >= GM.ph) return;
@@ -731,7 +735,7 @@ function dpSync() {
 let SD = null;   // {obj, snap, apply, defaults, tabs, tab}
 function openSet(o) {
   closePop();
-  SD = {...o, snap: JSON.parse(JSON.stringify(o.obj)), tab: Object.keys(o.tabs)[0]};
+  SD = {...o, snap: JSON.parse(JSON.stringify(o.obj)), tab: Object.keys(typeof o.tabs === 'function' ? o.tabs() : o.tabs)[0]};
   $('ititle').textContent = o.title; $('ihint').textContent = o.hint || '';
   $('ird').style.visibility = o.defaults ? '' : 'hidden';
   renderSet(); document.body.classList.add('idlg');
@@ -739,11 +743,31 @@ function openSet(o) {
 function renderSet() {
   const t = $('itabs'), f = $('ifm');
   t.innerHTML = ''; f.innerHTML = '';
-  for (const name in SD.tabs) t.append(h('button', {textContent: name, className: name === SD.tab ? 'on' : '', onclick: () => { SD.tab = name; renderSet(); }}));
-  for (const fd of SD.tabs[SD.tab]) field(f, fd);
+  const tabs = typeof SD.tabs === 'function' ? SD.tabs() : SD.tabs;   // rebuilt each time, so it follows input changes
+  if (!tabs[SD.tab]) SD.tab = Object.keys(tabs)[0];
+  for (const name in tabs) t.append(h('button', {textContent: name, className: name === SD.tab ? 'on' : '', onclick: () => { SD.tab = name; renderSet(); }}));
+  for (const fd of tabs[SD.tab]) field(f, fd);
 }
 function field(f, [name, label, type, opts]) {
   const o = SD.obj;
+  if (type === 'plot' || type === 'level') {   // show/hide checkbox + colour (plot) or value (level), like TradingView's Style tab
+    const wrap = h('div', {className: 'pc'});
+    const cb = h('input', {type: 'checkbox', checked: o[name] !== false, title: 'Show'});
+    cb.onchange = () => { o[name] = cb.checked; SD.apply(); };
+    wrap.append(cb);
+    if (type === 'plot') {
+      const b = h('button', {className: 'cbtn sm', type: 'button', title: 'Colour'});
+      b.style.background = o[opts];
+      b.onclick = () => colorPop(b, o[opts], c => { o[opts] = c; b.style.background = c; SD.apply(); });
+      wrap.append(b);
+    } else if (opts) {
+      const n = h('input', {type: 'number', value: o[opts], min: 0, max: 100});
+      n.onchange = () => { const v = +n.value; if (n.value === '' || !isFinite(v) || v < 0 || v > 100) { n.value = o[opts]; return; } o[opts] = v; SD.apply(); };
+      wrap.append(n);
+    }
+    f.append(h('label', {textContent: label}), wrap);
+    return;
+  }
   if (type === 'tfs') {   // timeframe visibility checkboxes
     const box = h('div', {className: 'tfl'});
     TFS.forEach(t => {
@@ -836,7 +860,7 @@ async function show() {
   candle.setData(useLine ? [] : data);
   line.setData(useLine ? data.map(d => ({time: d.time, value: d.close})) : []);
   T = bars.map(b => b.t); BARS = bars; G = GS[tf]; draft = null; drag = null;
-  indData(bars, intra);
+  barCache.clear(); buildInd(); indData();
   if (!mine().some(d => d.id === sel)) sel = null;
   const kf = KEY[PERIOD[tf]];
   bounds = [];
@@ -859,19 +883,15 @@ async function show() {
   quotes();
 }
 
-/* ---------- Indicators: RSI and Stochastic RSI in panes below the price chart ---------- */
+/* ---------- Indicators ----------
+   Overlays (moving averages, Keltner) draw on the price pane; oscillators (RSI, Stoch RSI) get panes below.
+   Style and input changes update the existing series in place; panes are only rebuilt when the pane layout
+   changes (indicator added/removed, moved, merged, or shown/hidden on this timeframe), and keep their sizes. */
 const SRCS = {close: b => b.c, open: b => b.o, high: b => b.h, low: b => b.l, hl2: b => (b.h + b.l) / 2, hlc3: b => (b.h + b.l + b.c) / 3, ohlc4: b => (b.o + b.h + b.l + b.c) / 4};
-const MAS = ['None', 'SMA', 'EMA', 'WMA', 'RMA', 'SMA + Bollinger'];
-const IND_NAME = {rsi: 'RSI', srsi: 'Stoch RSI'};
-const IND_DEF = {
-  rsi:  {on: true, pane: 1, src: 'close', len: 14, ma: 'SMA', maLen: 14, bb: 2, ob: 70, os: 30, mid: true, fixed: false, c1: '#b26bff', c2: '#ffe600'},
-  srsi: {on: true, pane: 2, src: 'close', rsiLen: 14, stLen: 14, k: 3, d: 3, ob: 80, os: 20, mid: false, fixed: false, c1: '#2f9bff', c2: '#ff8a00'},
-};
-let IND = {};
-try { const s = JSON.parse(localStorage.getItem('ind') || '{}'); for (const k in IND_DEF) IND[k] = {...IND_DEF[k], ...(s[k] || {})}; }
-catch (e) { IND = JSON.parse(JSON.stringify(IND_DEF)); }
-for (const k in IND) { IND[k].c1 = recol(IND[k].c1); IND[k].c2 = recol(IND[k].c2); }
-const saveInd = () => localStorage.setItem('ind', JSON.stringify(IND));
+const MA_TYPES = ['SMA', 'EMA', 'WMA', 'RMA'];
+const MAS = ['None', ...MA_TYPES, 'SMA + Bollinger'];
+const TFOPT = [['chart', 'Chart'], ...TFS.map(t => [t, t])];
+const tfTag = s => s && s !== 'chart' ? ' ' + s : '';
 
 // Moving averages over arrays that may start with nulls (warm-up)
 function sma(x, n) {
@@ -926,25 +946,147 @@ function stochOf(x, n) {
   }
   return o;
 }
+const trOf = b => b.map((x, i) => i ? Math.max(x.h - x.l, Math.abs(x.h - b[i - 1].c), Math.abs(x.l - b[i - 1].c)) : x.h - x.l);
+const hexA = (c, a) => /^#[0-9a-f]{6}$/i.test(c || '') ? 'rgba(' + parseInt(c.slice(1, 3), 16) + ',' + parseInt(c.slice(3, 5), 16) + ',' + parseInt(c.slice(5, 7), 16) + ',' + a + ')' : c;
 
-let IS = [], indS = {};   // all indicator series, and by role
-// Panes in display order, each a list of indicator keys. Pane numbers are kept as 1..n.
-function panesOrder() {
-  const keys = Object.keys(IND).filter(k => IND[k].on);
-  return [...new Set(keys.map(k => +IND[k].pane))].sort((a, b) => a - b).map(v => keys.filter(k => +IND[k].pane === v));
+// Indicator timeframe: compute on that timeframe's bars, then map onto the chart's bars
+// (each chart bar takes the latest value available by the end of that bar).
+const barCache = new Map();
+async function barsOf(t) {
+  const k = key(cur, t);
+  if (!barCache.has(k)) {
+    if (SRC[t] && !(await getMeta(k)) && (await getMeta(key(cur, SRC[t])))) await derive(cur, SRC[t], 0);
+    barCache.set(k, await getBars(k));
+  }
+  return barCache.get(k);
 }
-const normPanes = () => panesOrder().forEach((g, i) => g.forEach(k => { IND[k].pane = i + 1; }));
-function paneAct(k, act) {   // TradingView-style: move pane up/down, merge with neighbour, or split into its own pane
+function alignTo(src, vals, dst) {
+  const out = Array(dst.length).fill(null); let j = -1;
+  for (let i = 0; i < dst.length; i++) {
+    const end = i + 1 < dst.length ? dst[i + 1].t : Infinity;
+    while (j + 1 < src.length && src[j + 1].t < end) j++;
+    out[i] = j >= 0 ? vals[j] : null;
+  }
+  return out;
+}
+async function onTf(sel, fn) {
+  const t = !sel || sel === 'chart' ? tf : sel, b = t === tf ? BARS : await barsOf(t);
+  const r = fn(b);
+  if (t === tf) return r;
+  const o = {}; for (const id in r) o[id] = r[id] ? alignTo(b, r[id], BARS) : null;
+  return o;
+}
+
+const LEVEL_C = '#aab9cd';
+const ITYPES = {
+  ma3: {
+    long: 'Moving Averages', overlay: true,
+    def: {on: true, vals: true,
+      m1: true, m1t: 'SMA', m1l: 21, m1tf: '1W', m1s: 'close', c_m1: '#00e5ff',
+      m2: true, m2t: 'SMA', m2l: 50, m2tf: '1D', m2s: 'close', c_m2: '#ffb400',
+      m3: true, m3t: 'SMA', m3l: 200, m3tf: '1D', m3s: 'close', c_m3: '#ff4fd8'},
+    name: c => 'MA ' + [1, 2, 3].filter(i => c['m' + i]).map(i => c['m' + i + 'l'] + tfTag(c['m' + i + 'tf'])).join(' · '),
+    plots: c => [1, 2, 3].map(i => ({id: 'm' + i, vis: 'm' + i, w: 2, label: 'MA ' + i + ' (' + c['m' + i + 't'] + ' ' + c['m' + i + 'l'] + tfTag(c['m' + i + 'tf']) + ')'})),
+    async calc(c) {
+      const o = {};
+      for (const i of [1, 2, 3]) {
+        const id = 'm' + i;
+        if (c[id]) Object.assign(o, await onTf(c[id + 'tf'], b => ({[id]: MAF[c[id + 't']](b.map(SRCS[c[id + 's']]), Math.max(1, +c[id + 'l']))})));
+      }
+      return o;
+    },
+    inputs: () => [1, 2, 3].flatMap(i => [['m' + i + 't', 'MA ' + i + ' type', 'sel', MA_TYPES], ['m' + i + 'l', 'MA ' + i + ' length', 'num', {min: 1, max: 1000}],
+      ['m' + i + 'tf', 'MA ' + i + ' timeframe', 'sel', TFOPT], ['m' + i + 's', 'MA ' + i + ' source', 'sel', Object.keys(SRCS)]]),
+  },
+  kc: {
+    long: 'Keltner Channels', overlay: true,
+    def: {on: false, vals: true, itf: 'chart', len: 20, mult: 2, src: 'close', exp: true, bs: 'Average True Range', atrLen: 10,
+      s_up: true, s_mid: true, s_lo: true, c_up: '#2f9bff', c_mid: '#ff8a00', c_lo: '#2f9bff', fill: true, c_fill: '#2f9bff'},
+    name: c => 'KC ' + c.len + ' ' + c.mult + ' ' + c.src + tfTag(c.itf),
+    plots: () => [{id: 'up', label: 'Upper', w: 1}, {id: 'mid', label: 'Basis', w: 1}, {id: 'lo', label: 'Lower', w: 1}],
+    calc: c => onTf(c.itf, b => {
+      const mid = (c.exp ? ema : sma)(b.map(SRCS[c.src]), Math.max(1, +c.len)), tr = trOf(b);
+      const rng = c.bs === 'True Range' ? tr : c.bs === 'Range' ? rma(b.map(x => x.h - x.l), Math.max(1, +c.len)) : rma(tr, Math.max(1, +c.atrLen));
+      const band = s => mid.map((m, i) => m == null || rng[i] == null ? null : m + s * c.mult * rng[i]);
+      return {mid, up: band(1), lo: band(-1)};
+    }),
+    inputs: () => [['len', 'Length', 'num', {min: 1, max: 500}], ['mult', 'Multiplier', 'num', {min: 0.1, max: 20, step: 0.1}], ['src', 'Source', 'sel', Object.keys(SRCS)],
+      ['exp', 'Exponential MA', 'chk'], ['bs', 'Bands style', 'sel', ['Average True Range', 'True Range', 'Range']], ['atrLen', 'ATR length', 'num', {min: 1, max: 500}],
+      ['itf', 'Timeframe', 'sel', TFOPT]],
+    extraStyle: [['fill', 'Background', 'plot', 'c_fill']],
+  },
+  rsi: {
+    long: 'Relative Strength Index', overlay: false,
+    def: {on: true, vals: true, pane: 1, itf: 'chart', src: 'close', len: 14, ma: 'SMA', maLen: 14, bb: 2, ob: 70, os: 30, fixed: false,
+      s_rsi: true, s_ma: true, s_bb: true, s_ob: true, s_os: true, s_mid: true, c_rsi: '#b26bff', c_ma: '#ffe600', c_bb: '#00e5ff', c_lv: LEVEL_C},
+    name: c => 'RSI ' + c.len + ' ' + c.src + (c.ma !== 'None' ? ' · ' + c.ma.split(' ')[0] + ' ' + c.maLen : '') + tfTag(c.itf),
+    plots: c => [{id: 'rsi', label: 'RSI', w: 2},
+      ...(c.ma !== 'None' ? [{id: 'ma', label: 'Smoothing', w: 1}] : []),
+      ...(c.ma === 'SMA + Bollinger' ? [{id: 'bbu', label: 'Bollinger bands', col: 'bb', vis: 's_bb', w: 1, nolast: true}, {id: 'bbl', col: 'bb', vis: 's_bb', w: 1, nolast: true, nostyle: true}] : [])],
+    levels: c => [['ob', 'Overbought', c.ob], ['os', 'Oversold', c.os], ['mid', 'Middle', 50]],
+    calc: c => onTf(c.itf, b => {
+      const v = rsiOf(b.map(SRCS[c.src]), Math.max(1, +c.len)), o = {rsi: v};
+      if (c.ma !== 'None') {
+        const n = Math.max(1, +c.maLen), m = MAF[c.ma](v, n); o.ma = m;
+        if (c.ma === 'SMA + Bollinger') { const sd = stdev(v, m, n); o.bbu = m.map((x, i) => x == null || sd[i] == null ? null : x + c.bb * sd[i]); o.bbl = m.map((x, i) => x == null || sd[i] == null ? null : x - c.bb * sd[i]); }
+      }
+      return o;
+    }),
+    inputs: () => [['len', 'RSI length', 'num', {min: 1, max: 500}], ['src', 'Source', 'sel', Object.keys(SRCS)], ['ma', 'Smoothing', 'sel', MAS],
+      ['maLen', 'Smoothing length', 'num', {min: 1, max: 500}], ['bb', 'Bollinger std dev', 'num', {min: 0.1, max: 10, step: 0.1}], ['itf', 'Timeframe', 'sel', TFOPT]],
+  },
+  srsi: {
+    long: 'Stochastic RSI', overlay: false,
+    def: {on: true, vals: true, pane: 2, itf: 'chart', src: 'close', rsiLen: 14, stLen: 14, k: 3, d: 3, ob: 80, os: 20, fixed: false,
+      s_k: true, s_d: true, s_ob: true, s_os: true, s_mid: false, c_k: '#2f9bff', c_d: '#ff8a00', c_lv: LEVEL_C},
+    name: c => 'Stoch RSI ' + c.k + ' ' + c.d + ' ' + c.rsiLen + ' ' + c.stLen + ' ' + c.src + tfTag(c.itf),
+    plots: () => [{id: 'k', label: '%K', w: 2}, {id: 'd', label: '%D', w: 1}],
+    levels: c => [['ob', 'Upper band', c.ob], ['os', 'Lower band', c.os], ['mid', 'Middle', 50]],
+    calc: c => onTf(c.itf, b => {
+      const k = sma(stochOf(rsiOf(b.map(SRCS[c.src]), Math.max(1, +c.rsiLen)), Math.max(1, +c.stLen)), Math.max(1, +c.k));
+      return {k, d: sma(k, Math.max(1, +c.d))};
+    }),
+    inputs: () => [['k', 'K smoothing', 'num', {min: 1, max: 100}], ['d', 'D smoothing', 'num', {min: 1, max: 100}], ['rsiLen', 'RSI length', 'num', {min: 1, max: 500}],
+      ['stLen', 'Stochastic length', 'num', {min: 1, max: 500}], ['src', 'Source', 'sel', Object.keys(SRCS)], ['itf', 'Timeframe', 'sel', TFOPT]],
+  },
+};
+const IKEYS = Object.keys(ITYPES);
+let INS = {};
+{
+  let saved = null; try { saved = JSON.parse(localStorage.getItem('ind2') || 'null'); } catch (e) {}
+  if (!saved) {   // settings from the previous version
+    saved = {};
+    try {
+      const o = JSON.parse(localStorage.getItem('ind') || '{}');
+      const pick = (x, ks) => Object.fromEntries(ks.filter(k => x[k] !== undefined).map(k => [k, x[k]]));
+      if (o.rsi) saved.rsi = {...pick(o.rsi, ['on', 'pane', 'src', 'len', 'ma', 'maLen', 'bb', 'ob', 'os', 'fixed', 'hide']), ...(o.rsi.c1 ? {c_rsi: recol(o.rsi.c1)} : {}), ...(o.rsi.c2 ? {c_ma: recol(o.rsi.c2)} : {}), ...(o.rsi.mid !== undefined ? {s_mid: o.rsi.mid} : {})};
+      if (o.srsi) saved.srsi = {...pick(o.srsi, ['on', 'pane', 'src', 'rsiLen', 'stLen', 'k', 'd', 'ob', 'os', 'fixed', 'hide']), ...(o.srsi.c1 ? {c_k: recol(o.srsi.c1)} : {}), ...(o.srsi.c2 ? {c_d: recol(o.srsi.c2)} : {}), ...(o.srsi.mid !== undefined ? {s_mid: o.srsi.mid} : {})};
+    } catch (e) {}
+  }
+  for (const k of IKEYS) INS[k] = {...ITYPES[k].def, ...(saved[k] || {})};
+}
+const saveInd = () => localStorage.setItem('ind2', JSON.stringify(INS));
+const active = k => INS[k].on && (!INS[k].tfs || INS[k].tfs.includes(tf));
+const plotOn = (c, p) => c[p.vis || 's_' + p.id] !== false;
+
+// Oscillator panes in display order (each a list of indicator keys); pane numbers kept as 1..n
+function panesOrder() {
+  const keys = IKEYS.filter(k => !ITYPES[k].overlay && active(k));
+  return [...new Set(keys.map(k => +INS[k].pane))].sort((a, b) => a - b).map(v => keys.filter(k => +INS[k].pane === v));
+}
+const normPanes = () => panesOrder().forEach((g, i) => g.forEach(k => { INS[k].pane = i + 1; }));
+function paneAct(k, act) {   // TradingView-style: move pane up/down, merge with a neighbour, or split into its own pane
   normPanes();
-  const G = panesOrder(), i = G.findIndex(g => g.includes(k)), n = i + 1;   // n = this pane's number
-  if (act === 'up') { G[i - 1].forEach(x => { IND[x].pane = n; }); G[i].forEach(x => { IND[x].pane = n - 1; }); }
-  if (act === 'down') { G[i + 1].forEach(x => { IND[x].pane = n; }); G[i].forEach(x => { IND[x].pane = n + 1; }); }
-  if (act === 'mergeUp') IND[k].pane = n - 1;
-  if (act === 'mergeDown') IND[k].pane = n + 1;
-  if (act === 'split') IND[k].pane = n + 0.5;
+  const G = panesOrder(), i = G.findIndex(g => g.includes(k)), n = i + 1;
+  if (act === 'up') { G[i - 1].forEach(x => { INS[x].pane = n; }); G[i].forEach(x => { INS[x].pane = n - 1; }); }
+  if (act === 'down') { G[i + 1].forEach(x => { INS[x].pane = n; }); G[i].forEach(x => { INS[x].pane = n + 1; }); }
+  if (act === 'mergeUp') INS[k].pane = n - 1;
+  if (act === 'mergeDown') INS[k].pane = n + 1;
+  if (act === 'split') INS[k].pane = n + 0.5;
   normPanes(); saveInd(); applyInd();
 }
-// Pane heights, remembered per pane content (e.g. "rsi" or "rsi+srsi") so rebuilding never resets them
+
+// Pane heights, remembered per pane content (e.g. "rsi" or "rsi+srsi")
 let PH = {}; try { PH = JSON.parse(localStorage.getItem('paneH') || '{}') || {}; } catch (e) {}
 let paneKeys = [];
 function savePaneH() {
@@ -962,165 +1104,231 @@ function sizePanes() {
   const sum = want.reduce((a, b) => a + b, 0), cap = H * 0.7;
   if (sum > cap) want = want.map(v => Math.round(v * cap / sum));   // always leave room for the price pane
   want = [H - want.reduce((a, b) => a + b, 0), ...want];
-  for (let pass = 0; pass < 3; pass++) panes.forEach((p, i) => { try { p.setHeight(want[i]); } catch (e) {} });   // a few passes so neighbours settle
+  if (panes[0].setStretchFactor) panes.forEach((p, i) => p.setStretchFactor(want[i]));   // exact proportions
+  else for (let pass = 0; pass < 3; pass++) panes.forEach((p, i) => { try { p.setHeight(want[i]); } catch (e) {} });
+}
+
+let RT = {}, IDATA = {}, structSig = '';   // RT[k] = {pane, side, s: {plotId: series}, pl: [[series, priceLine]]}
+const LAST = new Map();
+function syncSeries(k) {
+  const T = ITYPES[k], c = INS[k], r = RT[k], plots = T.plots(c), ids = new Set(plots.map(p => p.id));
+  for (const id in r.s) if (!ids.has(id)) { chart.removeSeries(r.s[id]); delete r.s[id]; }
+  for (const p of plots) {
+    const o = {color: c['c_' + (p.col || p.id)], lineWidth: p.w, title: '', priceScaleId: r.side, priceLineVisible: false,
+      lastValueVisible: !p.nolast, crosshairMarkerVisible: false, visible: !c.hide && plotOn(c, p),
+      autoscaleInfoProvider: !T.overlay && c.fixed ? () => ({priceRange: {minValue: 0, maxValue: 100}}) : base => base()};
+    if (r.s[p.id]) r.s[p.id].applyOptions(o); else r.s[p.id] = chart.addSeries(LC.LineSeries, o, r.pane);
+  }
+  r.pl.forEach(([s, l]) => { try { s.removePriceLine(l); } catch (e) {} }); r.pl = [];
+  const main = r.s[plots[0].id];
+  if (T.levels) for (const [id, , v] of T.levels(c)) if (c['s_' + id] !== false)
+    r.pl.push([main, main.createPriceLine({price: +v, color: hexA(c.c_lv, 0.6), lineWidth: 1, lineStyle: LC.LineStyle.Dashed, axisLabelVisible: false, title: ''})]);
 }
 function buildInd() {
-  if (paneKeys.length) savePaneH();
-  IS.forEach(s => chart.removeSeries(s)); IS = []; indS = {};
-  while (chart.panes().length > 1) { try { chart.removePane(chart.panes().length - 1); } catch (e) { break; } }
   normPanes();
-  const groups = panesOrder(), keys = groups.flat();
+  const groups = panesOrder(), overlays = IKEYS.filter(k => ITYPES[k].overlay && active(k));
+  const sg = JSON.stringify([overlays, groups]);
+  if (sg === structSig) { for (const k in RT) syncSeries(k); buildLegends(); dirty = true; return; }   // same layout: update in place
+  if (paneKeys.length) savePaneH();
+  for (const k in RT) for (const id in RT[k].s) chart.removeSeries(RT[k].s[id]);
+  RT = {}; IDATA = {};
+  while (chart.panes().length > 1) { try { chart.removePane(chart.panes().length - 1); } catch (e) { break; } }
+  structSig = sg;
   paneKeys = groups.map(g => [...g].sort().join('+'));
-  const used = {}; let anyLeft = false;
-  for (const k of keys) {
-    const cfg = IND[k], pi = +cfg.pane;
-    const side = used[pi] ? 'left' : 'right';   // second indicator in a pane gets its own (left) scale
-    used[pi] = true; if (side === 'left') anyLeft = true;
-    const mk = (color, width, title, extra = {}) => {
-      const o = {color, lineWidth: width, title, priceScaleId: side, priceLineVisible: false, lastValueVisible: true, crosshairMarkerVisible: false, visible: !cfg.hide, ...extra};
-      if (cfg.fixed) o.autoscaleInfoProvider = () => ({priceRange: {minValue: 0, maxValue: 100}});
-      const s = chart.addSeries(LC.LineSeries, o, pi); IS.push(s); return s;
-    };
-    const lvl = (s, price) => s.createPriceLine({price, color: 'rgba(170,185,205,.55)', lineWidth: 1, lineStyle: LC.LineStyle.Dashed, axisLabelVisible: false, title: ''});
-    const r = {};
-    if (k === 'rsi') {
-      r.main = mk(cfg.c1, 2, 'RSI ' + cfg.len);
-      if (cfg.ma !== 'None') r.ma = mk(cfg.c2, 1, cfg.ma.split(' ')[0]);
-      if (cfg.ma === 'SMA + Bollinger') {
-        r.bu = mk('rgba(0,229,255,.6)', 1, '', {lastValueVisible: false});
-        r.bl = mk('rgba(0,229,255,.6)', 1, '', {lastValueVisible: false});
-      }
-    } else {
-      r.main = mk(cfg.c1, 2, 'K');
-      r.d = mk(cfg.c2, 1, 'D');
-    }
-    lvl(r.main, +cfg.ob); lvl(r.main, +cfg.os); if (cfg.mid) lvl(r.main, 50);
-    chart.priceScale(side, pi).applyOptions({scaleMargins: {top: 0.1, bottom: 0.1}, borderColor: '#23272d'});
-    indS[k] = r; r.pane = pi;
-  }
-  buildLegends();
+  overlays.forEach(k => { RT[k] = {pane: 0, side: 'right', s: {}, pl: []}; syncSeries(k); });
+  let anyLeft = false;
+  groups.forEach((g, i) => g.forEach((k, j) => {   // the second indicator in a pane gets its own (left) scale
+    RT[k] = {pane: i + 1, side: j ? 'left' : 'right', s: {}, pl: []}; if (j) anyLeft = true; syncSeries(k);
+  }));
   chart.applyOptions({leftPriceScale: {visible: anyLeft}});
-  sizePanes();
-  dirty = true;
+  groups.forEach((g, i) => (g.length > 1 ? ['right', 'left'] : ['right']).forEach(sd => {
+    try { chart.priceScale(sd, i + 1).applyOptions({scaleMargins: {top: 0.1, bottom: 0.1}, borderColor: '#23272d'}); } catch (e) {}
+  }));
+  sizePanes(); buildLegends(); dirty = true;
 }
-function indData(bars, intra) {
-  const tm = b => intra ? b.t - TZ : b.t;
-  const put = (s, arr) => {
-    if (!s) return;
-    const d = arr.map((v, i) => v == null || !isFinite(v) ? null : {time: tm(bars[i]), value: v}).filter(Boolean);
-    s.setData(d); LAST.set(s, d.length ? d[d.length - 1].value : null);
-  };
-  for (const k in indS) {
-    const cfg = IND[k], r = indS[k], src = bars.map(SRCS[cfg.src] || SRCS.close);
-    if (k === 'rsi') {
-      const v = rsiOf(src, Math.max(1, +cfg.len));
-      put(r.main, v);
-      if (r.ma) {
-        const n = Math.max(1, +cfg.maLen), m = MAF[cfg.ma](v, n);
-        put(r.ma, m);
-        if (r.bu) { const sd = stdev(v, m, n); put(r.bu, m.map((x, i) => x == null || sd[i] == null ? null : x + cfg.bb * sd[i])); put(r.bl, m.map((x, i) => x == null || sd[i] == null ? null : x - cfg.bb * sd[i])); }
-      }
-    } else {
-      const st = stochOf(rsiOf(src, Math.max(1, +cfg.rsiLen)), Math.max(1, +cfg.stLen));
-      const kk = sma(st, Math.max(1, +cfg.k));
-      put(r.main, kk); put(r.d, sma(kk, Math.max(1, +cfg.d)));
-    }
+const tmOf = b => INTRA.includes(tf) ? b.t - TZ : b.t;
+function putData(s, arr) {
+  const d = arr ? arr.map((v, i) => v == null || !isFinite(v) || !BARS[i] ? null : {time: tmOf(BARS[i]), value: v}).filter(Boolean) : [];
+  s.setData(d); LAST.set(s, d.length ? d[d.length - 1].value : null);
+}
+async function indData() {
+  const mine = BARS;
+  for (const k in RT) {
+    let d = {};
+    try { d = await ITYPES[k].calc(INS[k]); } catch (e) { console.error('indicator ' + k, e); }
+    if (BARS !== mine || !RT[k]) return;   // the chart changed meanwhile
+    IDATA[k] = d;
+    for (const id in RT[k].s) putData(RT[k].s[id], d[id]);
   }
-  legVals();
+  legVals(); dirty = true;
 }
-const applyInd = () => { buildInd(); indData(BARS, INTRA.includes(tf)); };
+async function applyInd() { buildInd(); await indData(); }
 
-// Pane legends (name, live values, hide / settings / remove), the fx menu and the settings dialog
-const IND_LONG = {rsi: 'Relative Strength Index', srsi: 'Stochastic RSI'};
-const LAST = new Map();
-let LEG = [];   // [{pi, box, items: [{k, it, vals: [{s, span}]}]}]
-const legName = k => {
-  const c = IND[k];
-  return k === 'rsi' ? 'RSI ' + c.len + ' ' + c.src + (c.ma !== 'None' ? '  ' + c.ma.split(' ')[0] + ' ' + c.maLen : '')
-                     : 'Stoch RSI ' + c.k + ' ' + c.d + ' ' + c.rsiLen + ' ' + c.stLen + ' ' + c.src;
-};
+/* Legends: name, live values and hide / settings / move / remove, at the top of each pane */
+let LEG = [];
+let LEGC = new Set(); try { LEGC = new Set(JSON.parse(localStorage.getItem('legc') || '[]')); } catch (e) {}
+function paneRects() {   // pane positions inside the chart element
+  const r0 = el.getBoundingClientRect(); let y = 0;
+  return chart.panes().map(p => {
+    const e = p.getHTMLElement ? p.getHTMLElement() : null;
+    if (e) { const r = e.getBoundingClientRect(); if (r.height > 0) { y = r.bottom - r0.top + 1; return {top: r.top - r0.top, h: r.height}; } }
+    const hh = p.getHeight(), o = {top: y, h: hh}; y += hh + 1; return o;
+  });
+}
 function buildLegends() {
   LEG.forEach(L => L.box.remove()); LEG = [];
   const byPane = {};
-  for (const k in indS) (byPane[indS[k].pane] = byPane[indS[k].pane] || []).push(k);
+  for (const k in RT) (byPane[RT[k].pane] = byPane[RT[k].pane] || []).push(k);
   for (const pi in byPane) {
+    const pk = pi === '0' ? 'main' : paneKeys[pi - 1], col = LEGC.has(pk);
     const box = h('div', {className: 'leg'}), L = {pi: +pi, box, items: []};
-    for (const k of byPane[pi]) {
-      const cfg = IND[k], r = indS[k];
-      const vals = [[r.main, cfg.c1], [r.ma || r.d, cfg.c2]].filter(x => x[0]).map(([s, c]) => { const span = h('span', {className: 'v'}); span.style.color = c; return {s, span}; });
-      const eye = h('button', {innerHTML: cfg.hide ? '&#9711;' : '&#9673;', title: cfg.hide ? 'Show' : 'Hide', onclick: () => { cfg.hide = !cfg.hide; saveInd(); applyInd(); }});
-      const gear = h('button', {innerHTML: '&#9881;', title: 'Settings', onclick: () => openIndSet(k)});
-      const del = h('button', {innerHTML: '&#10005;', title: 'Remove', onclick: () => { cfg.on = false; saveInd(); applyInd(); }});
-      const nm = h('span', {className: 'nm', textContent: legName(k)});
-      const more = h('button', {innerHTML: '&#8943;', title: 'Move / merge pane'});
-      more.onclick = () => {
-        const G = panesOrder(), i = G.findIndex(g => g.includes(k)), last = i === G.length - 1;
-        const items = [];
+    if (!col) for (const k of byPane[pi]) {
+      const T = ITYPES[k], c = INS[k];
+      const vals = c.vals && !c.hide ? T.plots(c).filter(p => !p.nostyle && plotOn(c, p) && RT[k].s[p.id]).map(p => {
+        const span = h('span', {className: 'v'}); span.style.color = c['c_' + (p.col || p.id)]; return {s: RT[k].s[p.id], span};
+      }) : [];
+      const btn = (html, title, fn) => h('button', {innerHTML: html, title, onclick: e => { e.stopPropagation(); fn(e.currentTarget); }});
+      const eye = btn(c.hide ? '&#9711;' : '&#9673;', c.hide ? 'Show' : 'Hide', () => { c.hide = !c.hide; saveInd(); applyInd(); });
+      const gear = btn('&#9881;', 'Settings', () => openIndSet(k));
+      const del = btn('&#10005;', 'Remove', () => { c.on = false; saveInd(); applyInd(); });
+      const kids = [h('span', {className: 'nm', textContent: T.name(c)}), ...vals.map(v => v.span), eye, gear];
+      if (!T.overlay) kids.push(btn('&#8943;', 'Move / merge pane', b => {
+        const G = panesOrder(), i = G.findIndex(g => g.includes(k)), last = i === G.length - 1, items = [];
         if (i > 0) items.push(['up', '&#8593;&nbsp; Move pane up'], ['mergeUp', '&#8689;&nbsp; Merge into pane above']);
         if (!last) items.push(['down', '&#8595;&nbsp; Move pane down'], ['mergeDown', '&#8690;&nbsp; Merge into pane below']);
         if (G[i].length > 1) items.push(['split', '&#8644;&nbsp; Move to its own pane']);
         if (!items.length) items.push(['', '<span style="color:var(--mute)">Only one pane</span>']);
-        listPop(more, items, null, a => { if (a) paneAct(k, a); });
-      };
-      const it = h('div', {className: 'it' + (cfg.hide ? ' off' : ''), ondblclick: () => openIndSet(k)}, nm, ...vals.map(v => v.span), eye, gear, more, del);
-      box.append(it); L.items.push({k, it, vals});
+        listPop(b, items, null, a => { if (a) paneAct(k, a); });
+      }));
+      kids.push(del);
+      const it = h('div', {className: 'it' + (c.hide ? ' off' : ''), ondblclick: () => openIndSet(k)}, ...kids);
+      box.append(it); L.items.push({k, vals});
     }
+    box.append(h('button', {className: 'lt', innerHTML: col ? '&#9656; ' + byPane[pi].length : '&#9662;', title: col ? 'Show indicator labels' : 'Hide indicator labels',
+      onclick: () => { if (col) LEGC.delete(pk); else LEGC.add(pk); localStorage.setItem('legc', JSON.stringify([...LEGC])); buildLegends(); legVals(); }}));
     el.append(box); LEG.push(L);
   }
   placeLegends();
 }
 function placeLegends() {
   if (!LEG.length) return;
-  const panes = chart.panes(), left = chart.priceScale('left', 0).width(), tops = [];
-  let y = 0;
-  panes.forEach((p, i) => { tops[i] = y; y += p.getHeight() + 1; });   // +1: pane separator
-  LEG.forEach(L => { L.box.style.left = left + 6 + 'px'; L.box.style.top = (tops[L.pi] ?? 0) + 4 + 'px'; });
+  const R = paneRects(), left = chart.priceScale('left', 0).width(), drawOpen = document.body.classList.contains('draw');
+  LEG.forEach(L => {
+    const r = R[L.pi]; if (!r) return;
+    L.box.style.left = Math.max(left + 6, L.pi === 0 || drawOpen ? 56 : 6) + 'px';
+    L.box.style.top = (L.pi === 0 ? Math.max(r.top + 4, 46) : r.top + 4) + 'px';
+  });
 }
-const fmtV = v => v == null || !isFinite(v) ? '' : v.toFixed(2);
 function legVals(param) {
   const live = param && param.time && param.seriesData;
   for (const L of LEG) for (const i of L.items) for (const {s, span} of i.vals) {
-    const d = live ? param.seriesData.get(s) : null;
-    span.textContent = fmtV(d && d.value != null ? d.value : live ? null : LAST.get(s));
+    const d = live ? param.seriesData.get(s) : null, v = d && d.value != null ? d.value : live ? null : LAST.get(s);
+    span.textContent = v == null || !isFinite(v) ? '' : ITYPES[i.k].overlay ? fmt(v) : v.toFixed(2);
   }
 }
 chart.subscribeCrosshairMove(legVals);
+
+// Keltner background between the bands, drawn on the overlay canvas
+function fillBand(c, up, lo, col) {
+  const lr = chart.timeScale().getVisibleLogicalRange(), s = act();
+  if (!lr || !up || !lo) return;
+  const i0 = Math.max(0, Math.floor(lr.from) - 1), i1 = Math.min(up.length - 1, Math.ceil(lr.to) + 1);
+  let seg = [];
+  const flush = () => {
+    if (seg.length > 1) {
+      c.beginPath(); seg.forEach(([x, y], j) => j ? c.lineTo(x, y) : c.moveTo(x, y));
+      for (let j = seg.length - 1; j >= 0; j--) c.lineTo(seg[j][0], seg[j][2]);
+      c.closePath(); c.fill();
+    }
+    seg = [];
+  };
+  c.save(); c.fillStyle = col; c.globalAlpha = 0.12;
+  for (let i = i0; i <= i1; i++) {
+    const y1 = up[i] == null ? null : s.priceToCoordinate(up[i]), y2 = lo[i] == null ? null : s.priceToCoordinate(lo[i]);
+    if (y1 == null || y2 == null) { flush(); continue; }
+    seg.push([GM.x0 + i * GM.sp, y1, y2]);
+  }
+  flush(); c.restore();
+}
+
 $('fx').onclick = () => openPop($('fx'), p => {
   const l = h('div', {className: 'list'});
-  for (const k in IND) {
-    const row = h('button', {onclick: () => {
-        IND[k].on = !IND[k].on;
-        if (IND[k].on) { IND[k].hide = false; IND[k].pane = panesOrder().length + 1; }   // a new indicator opens in a new pane at the bottom
-        saveInd(); applyInd(); closePop(); }},
-      h('span', {className: 'ck', textContent: IND[k].on ? '✓' : ''}), IND_LONG[k]);
-    l.append(row);
-  }
+  for (const k of IKEYS) l.append(h('button', {onclick: () => {
+      const c = INS[k]; c.on = !c.on;
+      if (c.on) { c.hide = false; if (!ITYPES[k].overlay) c.pane = panesOrder().length + 1; }   // a new oscillator opens in a new pane at the bottom
+      saveInd(); applyInd(); closePop(); }},
+    h('span', {className: 'ck', textContent: INS[k].on ? '✓' : ''}), ITYPES[k].long));
   p.append(h('div', {className: 'ttl', textContent: 'Indicators'}), l);
 });
+function styleFields(k) {
+  const T = ITYPES[k], c = INS[k], f = [];
+  for (const p of T.plots(c)) if (!p.nostyle) f.push([p.vis || 's_' + p.id, p.label, 'plot', 'c_' + (p.col || p.id)]);
+  if (T.extraStyle) f.push(...T.extraStyle);
+  if (T.levels) {
+    for (const [id, label] of T.levels(c)) f.push(['s_' + id, label + (id === 'mid' ? ' (50)' : ''), 'level', id === 'mid' ? null : id]);
+    f.push(['c_lv', 'Level lines', 'col']);
+  }
+  if (!T.overlay) f.push(['fixed', 'Fixed 0-100 scale', 'chk']);
+  f.push(['vals', 'Values in label', 'chk']);
+  return f;
+}
 function openIndSet(k) {
-  normPanes();
-  const np = panesOrder().length, alone = panesOrder().some(g => g.length === 1 && g[0] === k);
-  const pOpts = Array.from({length: np}, (_, i) => [i + 1, 'Pane ' + (i + 1)]);
-  if (!alone) pOpts.push([np + 1, 'New pane at bottom']);
-  const pane = ['pane', 'Pane', 'sel', pOpts], scale = ['fixed', 'Fixed 0-100 scale', 'chk'];
-  const lv = [['ob', 'Overbought', 'num', {min: 0, max: 100}], ['os', 'Oversold', 'num', {min: 0, max: 100}], ['mid', 'Middle line (50)', 'chk']];
-  const len = n => [n[0], n[1], 'num', {min: 1, max: 500}];
-  const tabs = k === 'rsi' ? {
-    Inputs: [len(['len', 'RSI length']), ['src', 'Source', 'sel', Object.keys(SRCS)], ['ma', 'Smoothing', 'sel', MAS], len(['maLen', 'Smoothing length']), ['bb', 'Bollinger std dev', 'num', {min: 0.1, max: 10, step: 0.1}]],
-    Style: [['c1', 'RSI line', 'col'], ['c2', 'Smoothing line', 'col'], ...lv],
-    Placement: [pane, scale],
-  } : {
-    Inputs: [len(['k', 'K smoothing']), len(['d', 'D smoothing']), len(['rsiLen', 'RSI length']), len(['stLen', 'Stochastic length']), ['src', 'Source', 'sel', Object.keys(SRCS)]],
-    Style: [['c1', 'K line', 'col'], ['c2', 'D line', 'col'], ...lv],
-    Placement: [pane, scale],
-  };
+  const T = ITYPES[k];
   openSet({
-    title: IND_LONG[k], obj: IND[k], tabs,
-    hint: 'Indicators sharing a pane overlay each other; the second uses the left value scale. You can also use the ⋯ button on the pane label to move or merge panes, and drag the line between panes to resize.',
+    title: T.long, obj: INS[k],
+    tabs: () => {
+      const t = {Inputs: T.inputs(INS[k]), Style: styleFields(k)};
+      if (!T.overlay) {
+        normPanes();
+        const G = panesOrder(), alone = G.some(g => g.length === 1 && g[0] === k);
+        const opts = G.map((_, i) => [i + 1, 'Pane ' + (i + 1)]);
+        if (!alone) opts.push([G.length + 1, 'New pane at bottom']);
+        t.Placement = [['pane', 'Pane', 'sel', opts]];
+      }
+      t.Visibility = [['tfs', '', 'tfs']];
+      return t;
+    },
+    hint: T.overlay ? 'Timeframe "Chart" follows the chart; any other value is calculated on that timeframe. Visibility: chart timeframes where it is shown.'
+      : 'Timeframe "Chart" follows the chart. Indicators sharing a pane overlay each other; the second uses the left value scale. Use ⋯ on the pane label to move or merge panes.',
     apply: () => { saveInd(); applyInd(); },
-    defaults: () => ({...IND_DEF[k]}),
+    defaults: () => ({...T.def, on: true, ...(INS[k].pane ? {pane: INS[k].pane} : {})}),
   });
 }
+
+/* Price scale buttons: A = auto scale, L = logarithmic, at the bottom of the right scale of every pane (shown on hover) */
+let SCB = [];
+const LOGM = () => LC.PriceScaleMode.Logarithmic;
+function toggleAuto(i) {
+  const on = !chart.priceScale('right', i).options().autoScale;
+  ['right', 'left'].forEach(sd => { try { chart.priceScale(sd, i).applyOptions({autoScale: on}); } catch (e) {} });
+  dirty = true;
+}
+function toggleLog(i) {
+  const lg = chart.priceScale('right', i).options().mode !== LOGM();
+  ['right', 'left'].forEach(sd => { try { chart.priceScale(sd, i).applyOptions({mode: lg ? LOGM() : LC.PriceScaleMode.Normal}); } catch (e) {} });
+  if (i === 0) localStorage.setItem('log0', lg ? '1' : '0');
+  dirty = true;
+}
+function placeScaleBtns() {
+  const R = paneRects(), rw = ps().width();
+  while (SCB.length < R.length) {
+    const i = SCB.length;
+    const a = h('button', {textContent: 'A', title: i ? 'Auto scale' : 'Auto scale (A)', onclick: () => toggleAuto(i)});
+    const l = h('button', {textContent: 'L', title: i ? 'Logarithmic scale' : 'Logarithmic scale (L)', onclick: () => toggleLog(i)});
+    const box = h('div', {className: 'scb'}, a, l); el.append(box); SCB.push({box, a, l});
+  }
+  SCB.forEach((b, i) => {
+    const r = R[i];
+    b.box.style.display = r ? '' : 'none';
+    if (!r) return;
+    b.box.style.width = rw + 'px'; b.box.style.top = r.top + r.h - 26 + 'px';
+    const o = chart.priceScale('right', i).options();
+    b.a.classList.toggle('on', !!o.autoScale); b.l.classList.toggle('on', o.mode === LOGM());
+  });
+}
+el.addEventListener('pointermove', e => { const r = el.getBoundingClientRect(); el.classList.toggle('sch', e.clientX > r.right - ps().width() - 6); });
+el.addEventListener('pointerleave', () => el.classList.remove('sch'));
+if (localStorage.getItem('log0') === '1') ps().applyOptions({mode: LOGM()});
 
 /* ---------- Sidebar quotes: latest 1D close and change vs previous 1D close ---------- */
 async function quotes() {
@@ -1313,7 +1521,8 @@ document.addEventListener('keydown', e => {
   else if (k === 'delete' || k === 'backspace') { if (delSel()) e.preventDefault(); }
   else if (k === 'm') toggle();
   else if (k === 'd') toggleDraw();
-  else if (k === 'a') setAuto(!autoOn());
+  else if (k === 'a') toggleAuto(0);
+  else if (k === 'l') toggleLog(0);
   else if (k === 'g') setMagnet(!magnet);
   else if (TKEY[k]) setTool(TKEY[k]);
   else if (k === 'r') $('rf').click();
