@@ -53,6 +53,14 @@ body.draw #dt{display:flex}
 #pop .list button.on{background:#252a31;color:var(--acc)}
 #pop .list .ck{width:14px;color:var(--acc)}
 #pop .crow{display:flex;align-items:center;gap:8px;margin-top:8px;font-size:12px;color:var(--mute)}
+#pop .gorow{display:flex;gap:6px;margin-top:6px}
+#pop .gorow input{font:inherit;font-size:14px;color:var(--tx);background:#000;border:1px solid var(--line);border-radius:6px;padding:5px 8px;color-scheme:dark}
+#pop .gorow button{flex:1;padding:6px 10px;font-size:13px}
+#tbar{position:absolute;z-index:6;display:flex;gap:3px;align-items:center;background:rgba(0,0,0,.85);border-radius:6px;padding:0 2px}
+#tbar button{height:22px;min-width:30px;padding:0 6px;font-size:12px;font-weight:600;border:0;border-radius:5px;background:transparent;color:var(--mute);display:flex;align-items:center;justify-content:center}
+#tbar button:hover{background:#252a31;color:var(--tx)}
+#tbar .cal svg{width:16px;height:16px;stroke:currentColor;fill:none;stroke-width:1.6;stroke-linecap:round}
+#tbar .vs{width:1px;height:14px;background:#2c3138;margin:0 2px}
 #pop input[type=color]{width:44px;height:24px;padding:0;border:1px solid var(--line);background:#000}
 #fx{pointer-events:auto;margin-left:6px;padding:2px 9px;font-size:14px;font-style:italic;font-weight:600;border-radius:6px;background:rgba(0,0,0,.6);vertical-align:2px;text-shadow:none;font-family:Georgia,serif}
 .leg{position:absolute;z-index:4;display:flex;flex-direction:column;gap:2px;font-size:12px;pointer-events:none;white-space:nowrap}
@@ -195,13 +203,16 @@ body.dlg #modal,body.idlg #imodal{display:flex}
   <div class="col"><button id="bk">Backup prices + drawings to GitHub</button><button id="rs">Restore prices + drawings from GitHub</button><button id="ex">Export file</button><button id="im">Import file</button></div>
   <p class="hint" id="dinfo"></p>
   <h3>History &amp; analysis</h3>
-  <div class="col"><button id="fh">Download full history + calculate indicators</button></div>
+  <div class="col"><button id="fh">Download full history + calculate indicators</button><button id="rp">Check &amp; repair data</button></div>
   <div class="xrow"><select id="xs" aria-label="Symbol"></select><select id="xt" aria-label="Timeframe"></select><button id="xa">Export CSV</button></div>
   <p class="hint" id="ainfo"></p>
   <h3>Setup</h3>
   <div class="col"><button id="cf">Worker URL</button><button id="gs">GitHub setup</button></div>
+  <h3>Sync between devices</h3>
+  <div class="col"><button id="spu">Use this device's settings on all devices</button><button id="spl">Load settings from GitHub</button></div>
+  <p class="hint" id="sinfo"></p>
   <p id="st2"></p><p id="sync"></p>
-  <p class="hint">Keys: M menu, 1-7 timeframe, C candles/line, R refresh, A auto scale, L log scale, D drawing tools, T trend, Y ray, H horizontal, V vertical, B rectangle, F fib, N text, G magnet, Del delete drawing, Esc cancel/close</p>
+  <p class="hint">Keys: M menu, 1-7 timeframe, Alt+G go to date, C candles/line, R refresh, A auto scale, L log scale, D drawing tools, T trend, Y ray, H horizontal, V vertical, B rectangle, F fib, N text, G magnet, Del delete drawing, Esc cancel/close</p>
 </div></div>
 <div id="err" title="Details are in the browser console (F12)"></div>
 <input type="file" id="fi" accept=".json" hidden>
@@ -278,7 +289,7 @@ const db = new Promise((res, rej) => {
 const P = r => new Promise((res, rej) => { r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error); });
 const TMIN = -9e12, TMAX = 9e12;   // time bounds: some index history starts before 1970 (negative unix time)
 const range = (s, t0 = TMIN) => IDBKeyRange.bound([s, t0], [s, TMAX]);
-const getRows = async (store, s, t0) => P((await db).transaction(store).objectStore(store).getAll(range(s, t0)));
+const getRows = async (store, s, t0, t1 = TMAX) => P((await db).transaction(store).objectStore(store).getAll(IDBKeyRange.bound([s, t0 ?? TMIN], [s, t1])));
 const getBars = (s, t0) => getRows('bars', s, t0);
 const getMeta = async s => P((await db).transaction('meta').objectStore('meta').get(s));
 const countRows = async (store, s) => P((await db).transaction(store).objectStore(store).count(range(s)));
@@ -297,23 +308,54 @@ async function putRows(store, s, rows, meta) {
   });
 }
 const putBars = (s, bars, meta) => putRows('bars', s, bars, meta);
+// Bars from a backup or file that are not stored yet. Stored bars are never replaced by a copy: a backup can hold a bar that
+// was still forming (or wrong) when it was saved, and the price source stays the authority for bars we already have.
+const onlyNew = async (s, bars) => { const have = new Set((await getBars(s)).map(b => b.t)); return bars.filter(b => !have.has(b.t)); };
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 
 /* ---------- Fetchers (return [{t,o,h,l,c,v}], t = unix seconds) ---------- */
-async function fetchCoinbase(code, from, g, prog) {
-  const out = [], now = Math.floor(Date.now() / 1000), long = now - from > 900 * g;
-  let start = from;
+// Coinbase sometimes serves a broken candle (seen: 1 in 12 identical requests returned 13 Nov 2026 with 14 Nov's close).
+// Crypto trades around the clock, so each candle should open where the previous one closed: when a downloaded batch has a
+// join more than 2% off, ask again (up to 4 times) and keep the cleanest answer.
+const badJoins = (rows, g) => { let n = 0; for (let i = 1; i < rows.length; i++) if (rows[i].t - rows[i - 1].t === g && Math.abs(rows[i].o / rows[i - 1].c - 1) > 0.02) n++; return n; };
+const isoT = t => new Date(t * 1000).toISOString();
+async function cbAgg(code, t, g) {   // rebuild one candle from finer candles: daily from 24 hourly, hourly from 12 five-minute
+  const fg = g === 86400 ? 3600 : 300;
+  const s = (await (await fetchRetry(`https://api.exchange.coinbase.com/products/${code}/candles?granularity=${fg}&start=${isoT(t)}&end=${isoT(t + g - fg)}`, 'Coinbase')).json())
+    .filter(x => x[0] >= t && x[0] < t + g).sort((a, b) => a[0] - b[0]);
+  if (!s.length) return null;
+  let h = -Infinity, l = Infinity, v = 0;
+  for (const x of s) { h = Math.max(h, x[2]); l = Math.min(l, x[1]); v += x[5]; }
+  return {t, o: s[0][3], h, l, c: s[s.length - 1][4], v};
+}
+async function fixJoins(code, seq, g) {   // seq: candles in time order; fixes them in place
+  for (let i = 1, n = 0; i < seq.length && n < 40; i++) {
+    const a = seq[i - 1], b = seq[i];
+    if (b.t - a.t !== g || Math.abs(b.o / a.c - 1) <= 0.02) continue;
+    n++;
+    const va = await cbAgg(code, a.t, g), vb = await cbAgg(code, b.t, g);
+    if (va && vb && Math.abs(vb.o / va.c - 1) <= 0.02) { Object.assign(a, va); Object.assign(b, vb); }   // else a real gap (e.g. an outage): keep
+    await sleep(150);
+  }
+}
+async function fetchCoinbase(code, from, g, prog, until) {   // until: optional end time (default now)
+  const out = [], now = until || Math.floor(Date.now() / 1000), long = now - from > 900 * g;
+  let start = from, prev = null;
   while (start < now) {
     const end = Math.min(start + 299 * g, now);
     const u = `https://api.exchange.coinbase.com/products/${code}/candles?granularity=${g}&start=${new Date(start * 1000).toISOString()}&end=${new Date(end * 1000).toISOString()}`;
-    let r;
-    for (let tries = 0; ; tries++) {   // back off when rate limited or the exchange is busy
-      r = await fetch(u);
-      if ((r.status === 429 || r.status >= 500) && tries < 6) { await sleep(800 * (tries + 1)); continue; }
-      break;
+    let best = null;
+    for (let attempt = 0; attempt < 2; attempt++) {
+      const rows = (await (await fetchRetry(u, 'Coinbase')).json()).map(x => ({t: x[0], l: x[1], h: x[2], o: x[3], c: x[4], v: x[5]})).sort((a, b) => a.t - b.t);
+      const bad = badJoins(prev ? [prev, ...rows.filter(r => r.t > prev.t)] : rows, g);
+      if (!best || bad < best.bad) best = {rows, bad};
+      if (!bad) break;
+      await sleep(600);
     }
-    if (!r.ok) throw new Error('Coinbase ' + r.status);
-    (await r.json()).forEach(x => out.push({t: x[0], l: x[1], h: x[2], o: x[3], c: x[4], v: x[5]}));
+    // Asking again can hit the same faulty server, so rebuild any candle that still fails the check from finer candles
+    if (best.bad) await fixJoins(code, prev ? [prev, ...best.rows.filter(r => r.t > prev.t)] : best.rows, g);
+    out.push(...best.rows);
+    if (best.rows.length) prev = best.rows[best.rows.length - 1];
     start = end;
     if (prog) prog(start, out.length);
     if (long) await sleep(130);   // long imports: stay under Coinbase's public rate limit
@@ -335,21 +377,87 @@ async function fetchYahoo(code, from, iv) {
 
 /* ---------- Sync: fetch base series, then derive the others once ---------- */
 // Earliest start for a full-history import: Yahoo has all daily history (back to 1927 for the S&P 500) but hourly only for
-// the last 730 days; Coinbase has hourly and daily from each coin's listing (its daily history tells us where that is).
+// the last 730 days; Coinbase has hourly and daily from each coin's Coinbase listing.
 const CB_START = Date.UTC(2015, 0, 1) / 1000, YH_START = -2208988800;   // 2015-01-01, 1900-01-01
 async function fullFrom(s, tf, now) {
   if (s.src === 'y') return tf === '1D' ? YH_START : now - 729 * 86400;
-  return tf === '1D' ? CB_START : ((await firstTime('bars', key(s.id, '1D'))) ?? CB_START);
+  if (tf === '1D') return CB_START;
+  return +localStorage.getItem('cbFirst_' + s.id) || ((await firstTime('bars', key(s.id, '1D'))) ?? CB_START);   // hourly: from the Coinbase listing
 }
-// full = fetch all available history (merged with what is stored; nothing is deleted). Returns the previous last bar time.
+// full = fetch all available history (merged with what is stored; nothing is deleted). A series that already had a
+// successful full import only fetches new bars. Returns the previous last bar time.
 async function syncBase(s, tf, full, prog) {
   const B = BASES[tf], k = key(s.id, tf), m = await getMeta(k), now = Math.floor(Date.now() / 1000), has = m && m.last;
-  let from = full ? await fullFrom(s, tf, now) : has ? m.last - B.g : now - B.days[s.src] * 86400;   // re-fetch last bar so a forming bar is overwritten
+  if (full && m && m.full) full = false;
+  // Re-fetch the last 3 days (or 24 hours) every time: corrects a forming bar and any recent bar that came in wrong
+  let from = full ? await fullFrom(s, tf, now) : has ? m.last - B.g * (tf === '1D' ? 3 : 24) : now - B.days[s.src] * 86400;
   from = Math.floor(from / B.g) * B.g;
   const bars = await (s.src === 'y' ? fetchYahoo(s.code, from, B.y) : fetchCoinbase(s.code, from, B.g, prog));
+  if (full && s.src === 'c' && bars.length) localStorage.setItem((tf === '1H' ? 'cbFirstH_' : 'cbFirst_') + s.id, bars.reduce((x, b) => Math.min(x, b.t), Infinity));   // where Coinbase history starts
   const last = bars.reduce((x, b) => Math.max(x, b.t), has ? m.last : -Infinity);
-  if (bars.length || !m) await putBars(k, bars, {s: k, last: isFinite(last) ? last : 0, sync: Date.now()});
-  return has ? m.last : null;
+  if (bars.length || !m || full) await putBars(k, bars, {...(m || {}), s: k, last: isFinite(last) ? last : 0, sync: Date.now(), ...(full ? {full: true} : {})});
+  return has ? Math.min(from, m.last) : null;   // derived timeframes are rebuilt from the earliest re-fetched bar
+}
+
+/* ---------- Older history from other exchanges (full import only) ----------
+   Used only for the time before the first bar we already have, so the main source (Coinbase) is never overwritten.
+   Bitcoin: Bitstamp from Aug 2011 (Coinbase starts 2015). Solana: Binance SOL/USDT from Aug 2020 (Coinbase starts Jun 2021). */
+const DEEP = {
+  BTC: {name: 'Bitstamp', start: Date.UTC(2011, 7, 17) / 1000, fetch: (from, to, g, prog) => fetchBitstamp('btcusd', from, to, g, prog)},
+  SOL: {name: 'Binance', start: Date.UTC(2020, 7, 11) / 1000, fetch: (from, to, g, prog) => fetchBinance('SOLUSDT', from, to, g, prog)},
+};
+async function fetchRetry(u, what) {   // back off when rate limited or the server is busy
+  for (let tries = 0; ; tries++) {
+    const r = await fetch(u);
+    if ((r.status === 429 || r.status === 418 || r.status >= 500) && tries < 6) { await sleep(800 * (tries + 1)); continue; }
+    if (!r.ok) throw new Error(what + ' ' + r.status);
+    return r;
+  }
+}
+async function fetchBitstamp(pair, from, to, g, prog) {
+  const out = []; let start = from;
+  while (start <= to) {
+    const rows = ((await (await fetchRetry(`https://www.bitstamp.net/api/v2/ohlc/${pair}/?step=${g}&limit=1000&start=${start}`, 'Bitstamp')).json()).data || {}).ohlc || [];
+    if (!rows.length) { start += Math.min(1000 * g, 30 * 86400); continue; }   // no trades yet in this window: move on
+    for (const x of rows) { const t = +x.timestamp; if (t >= from && t <= to) out.push({t, o: +x.open, h: +x.high, l: +x.low, c: +x.close, v: +x.volume}); }
+    const lastT = +rows[rows.length - 1].timestamp;
+    if (lastT >= to || lastT + g <= start) break;   // page by date: Bitstamp pages hold up to 999 rows
+    start = lastT + g;
+    if (prog) prog(start, out.length);
+    await sleep(150);
+  }
+  return out;
+}
+async function fetchBinance(sym, from, to, g, prog) {
+  const out = [], iv = g === 3600 ? '1h' : '1d'; let start = from;
+  while (start <= to) {
+    const rows = await (await fetchRetry(`https://api.binance.com/api/v3/klines?symbol=${sym}&interval=${iv}&startTime=${start * 1000}&endTime=${to * 1000}&limit=1000`, 'Binance')).json();
+    if (!Array.isArray(rows) || !rows.length) break;
+    rows.forEach(x => out.push({t: x[0] / 1000, o: +x[1], h: +x[2], l: +x[3], c: +x[4], v: +x[5]}));
+    const lastT = rows[rows.length - 1][0] / 1000;
+    if (rows.length < 1000 || lastT >= to) break;
+    start = lastT + g;
+    if (prog) prog(start, out.length);
+    await sleep(120);
+  }
+  return out;
+}
+// Fill every missing bar before the main source's start (its recorded Coinbase listing, else our first bar) from the older
+// source. Bars already stored are never replaced. Returns the number of bars added.
+async function backfill(s, tf, prog) {
+  const D = DEEP[s.id]; if (!D) return 0;
+  const B = BASES[tf], k = key(s.id, tf), m = await getMeta(k);
+  if (m && m.deep) return 0;   // already done
+  const first = await firstTime('bars', k);
+  if (first == null) return 0;   // main source has nothing yet (e.g. its download failed): try again next time
+  const mainFirst = +localStorage.getItem((tf === '1H' ? 'cbFirstH_' : 'cbFirst_') + s.id) || first;
+  let bars = [];
+  if (mainFirst - B.g >= D.start) {
+    const have = new Set((await getRows('bars', k, D.start, mainFirst - 1)).map(b => b.t));
+    bars = (await D.fetch(D.start, mainFirst - B.g, B.g, prog)).filter(b => b.t < mainFirst && !have.has(b.t));
+  }
+  await putBars(k, bars, {...m, s: k, sync: Date.now(), deep: D.name, deepTo: mainFirst});
+  return bars.length;
 }
 // Incremental: only buckets touched since prevLast are rebuilt; prevLast = null rebuilds everything.
 async function derive(id, src, prevLast) {
@@ -476,7 +584,7 @@ const selD = () => sel && mine().find(d => d.id === sel);
 function setProp(k, v) {
   const d = selD(); if (!d) return;
   if (v === undefined) delete d[k]; else d[k] = v;
-  if (k !== 'tfs') { DEF[k] = v; localStorage.setItem('dstyle', JSON.stringify(DEF)); }
+  if (k !== 'tfs') { DEF[k] = v; setSetting('dstyle', JSON.stringify(DEF)); }
   saveDR();
 }
 function toggleTf(t) {
@@ -541,7 +649,7 @@ function toPtM(o, tol) {
   return best == null ? q : {t: b.t, p: best};
 }
 function setMagnet(on) {
-  magnet = on; localStorage.setItem('magnet', on ? '1' : '0');
+  magnet = on; setSetting('magnet', on ? '1' : '0');
   $('dmg').classList.toggle('on', on);
   if (on) toggleDraw(true);
 }
@@ -671,7 +779,7 @@ function render() {
   c.setTransform(r, 0, 0, r, 0, 0); c.clearRect(0, 0, w, h);
 
   GM = geo();
-  for (const f of [dpSync, placeLegends, placeScaleBtns]) { try { f(); } catch (e) { reportErr(e); } }   // independent: one failing never hides the others
+  for (const f of [dpSync, placeLegends, placeScaleBtns, placeTbar]) { try { f(); } catch (e) { reportErr(e); } }   // independent: one failing never hides the others
   if (!GM) return;
   const {pw, ph, ox, fh} = GM;
   c.translate(ox, 0);
@@ -694,6 +802,11 @@ function render() {
     else if (d.id === sel) { c.globalAlpha = 0.35; paint(c, d, true); c.globalAlpha = 1; }   // hidden here, but still being edited
   }
   if (draft) paint(c, {...DEF, ...draft}, true);
+  if (gotoMark && Date.now() < gotoMark.until && T.length) {   // bar we jumped to with Go to date
+    const x = GM.x0 + tToL(gotoMark.t) * GM.sp;
+    c.fillStyle = 'rgba(255,180,0,.14)'; c.fillRect(x - Math.max(3, GM.sp / 2), 0, Math.max(6, GM.sp), ph);
+    c.strokeStyle = 'rgba(255,180,0,.9)'; c.lineWidth = 1; c.setLineDash([4, 3]); c.beginPath(); c.moveTo(Math.round(x) + .5, 0); c.lineTo(Math.round(x) + .5, ph); c.stroke(); c.setLineDash([]);
+  }
   c.restore();
 }
 // Redraw only when the view actually moved (pan, zoom, price scale drag, resize) or something changed.
@@ -1093,9 +1206,9 @@ function openDrawSet(d) {
     tpl: d.type !== 'fib' ? null : {
       items: () => [...Object.keys(FIB_TPL).map(n => [n, FIB_TPL[n]()]), ...Object.entries(fibUserTpl()).map(([n, v]) => [n, v, true])],
       pick: v => { Object.assign(d, JSON.parse(JSON.stringify(v))); SD.apply(); renderSet(); },
-      save: () => { const n = (prompt('Template name:') || '').trim(); if (!n) return; const t = fibUserTpl(); t[n] = fibPick(d); localStorage.setItem('fibTpl', JSON.stringify(t)); },
-      del: n => { const t = fibUserTpl(); delete t[n]; localStorage.setItem('fibTpl', JSON.stringify(t)); },
-      setDef: () => localStorage.setItem('fibDef', JSON.stringify(fibPick(d))),
+      save: () => { const n = (prompt('Template name:') || '').trim(); if (!n) return; const t = fibUserTpl(); t[n] = fibPick(d); setSetting('fibTpl', JSON.stringify(t)); },
+      del: n => { const t = fibUserTpl(); delete t[n]; setSetting('fibTpl', JSON.stringify(t)); },
+      setDef: () => setSetting('fibDef', JSON.stringify(fibPick(d))),
     },
   });
 }
@@ -1118,6 +1231,9 @@ async function show() {
   const data = bars.map(b => ({time: intra ? b.t - TZ : b.t, open: b.o, high: b.h, low: b.l, close: b.c}));
   const useLine = ct === 'line';
   candle.applyOptions({visible: !useLine}); line.applyOptions({visible: useLine});
+  // Clear indicator lines first: they still hold the previous timeframe's points, and the chart positions the view by bar
+  // number across all series, so stale points would put "the latest bars" in the wrong place (and jump once replaced).
+  for (const k in RT) for (const id in RT[k].s) RT[k].s[id].setData([]);
   candle.setData(useLine ? [] : data);
   line.setData(useLine ? data.map(d => ({time: d.time, value: d.close})) : []);
   T = bars.map(b => b.t); BARS = bars; G = GS[tf]; draft = null; drag = null;
@@ -1394,19 +1510,28 @@ function paintTD(c, D, o) {
   const lr = chart.timeScale().getVisibleLogicalRange(), s = act();
   if (!lr || !D.setup || !BARS.length) return;
   const sp = GM.sp, i0 = Math.max(0, Math.floor(lr.from) - 1), i1 = Math.min(BARS.length - 1, Math.ceil(lr.to) + 1);
-  const SL = +o.sLen, CL = +o.cLen, dense = sp < 7, fs = Math.round(Math.max(11, Math.min(14, sp * 0.95)));
+  const SL = +o.sLen, CL = +o.cLen, dense = sp < 7, fs = Math.round(Math.max(12, Math.min(17, sp * 1.05)));
   const font = (w, z) => w + ' ' + z + 'px ui-rounded, system-ui, sans-serif';
   const X = i => GM.x0 + i * sp;
+  // Numbers get a thin dark outline so they stay readable on top of candles and lines
+  const txt = (t, x, y, col) => { c.lineWidth = 3; c.strokeStyle = 'rgba(0,0,0,.85)'; c.lineJoin = 'round'; c.strokeText(t, x, y); c.fillStyle = col; c.fillText(t, x, y); };
   c.save();
-  // Lines: TDST (solid) and risk levels (dashed)
+  // Lines: TDST (solid) and risk levels (dashed). The label sits on a dark tag just left of where the line starts,
+  // so candles and numbers at the start of the line don't cover it.
   const hline = (L, col, dash, tag) => {
     if (L.to < i0 || L.from > i1) return;
     const y = s.priceToCoordinate(L.p); if (y == null) return;
     const x1 = X(L.from), x2 = X(L.to);
     c.strokeStyle = col; c.lineWidth = 1.5; c.setLineDash(dash); c.globalAlpha = 0.85;
     c.beginPath(); c.moveTo(x1, y); c.lineTo(x2, y); c.stroke();
-    c.setLineDash([]); c.globalAlpha = 1; c.fillStyle = col; c.font = font(600, 10);
-    c.textAlign = 'left'; c.textBaseline = 'bottom'; c.fillText(tag, Math.max(x1, 2) + 2, y - 2);
+    c.setLineDash([]); c.globalAlpha = 1; c.font = font(700, 11);
+    const pad = 5, w = c.measureText(tag).width + 2 * pad, hh = 17;
+    let lx = x1 - sp * 0.8 - w;              // just left of the line start
+    if (lx < 2) lx = Math.max(2, x1) + 4;    // no room there: at the start of the line instead
+    c.fillStyle = 'rgba(0,0,0,.8)'; c.beginPath();
+    if (c.roundRect) c.roundRect(lx, y - hh / 2, w, hh, 4); else c.rect(lx, y - hh / 2, w, hh);
+    c.fill(); c.strokeStyle = col; c.lineWidth = 1; c.stroke();
+    c.fillStyle = col; c.textAlign = 'left'; c.textBaseline = 'middle'; c.fillText(tag, lx + pad, y + 0.5);
   };
   if (o.tdst) for (const L of D.tdst) hline(L, L.dir === 'b' ? o.c_ss : o.c_bs, [], L.dir === 'b' ? 'TDST resistance' : 'TDST support');
   if (o.risk) for (const L of D.risk) hline(L, L.dir === 'b' ? o.c_bs : o.c_ss, [5, 4], 'Risk' + (L.cd ? ' (13)' : ' (9)'));
@@ -1419,29 +1544,30 @@ function paintTD(c, D, o) {
     // Setup numbers: sell setups above the candle, buy setups below
     if (st && o.setup !== 'off' && (st.n === SL || (o.setup === 'all' && !dense))) {
       const sell = st.dir === 's', col = sell ? o.c_ss : o.c_bs, y = sell ? yH - 5 : yL + 5;
-      c.textBaseline = sell ? 'bottom' : 'top'; c.fillStyle = col;
+      c.textBaseline = sell ? 'bottom' : 'top';
       if (st.n === SL) {
-        c.font = font(800, fs + 3); c.fillText(String(SL), x, y);
+        c.font = font(800, fs + 5); txt(String(SL), x, y, col);
         if (st.perf && o.perf) {   // perfected setup: ring around the 9
-          const cy = sell ? y - (fs + 3) / 2 : y + (fs + 3) / 2;
-          c.strokeStyle = col; c.lineWidth = 1.5; c.beginPath(); c.arc(x, cy, (fs + 3) * 0.78, 0, 7); c.stroke();
+          const cy = sell ? y - (fs + 5) / 2 : y + (fs + 5) / 2;
+          c.strokeStyle = col; c.lineWidth = 1.8; c.beginPath(); c.arc(x, cy, (fs + 5) * 0.78, 0, 7); c.stroke();
         }
-      } else { c.globalAlpha = 0.92; c.font = font(600, fs - 1); c.fillText(String(st.n), x, y); c.globalAlpha = 1; }
+      } else { c.font = font(700, fs); txt(String(st.n), x, y, col); }
     }
     // Countdown numbers: one row further out, in their own colours; 13 as a badge with a star
     if (cd && o.cd !== 'off' && (cd.n === CL || (o.cd === 'all' && !dense))) {
-      const sell = cd.dir === 's', col = sell ? o.c_sc : o.c_bc, off = fs + 12, y = sell ? yH - 5 - off : yL + 5 + off;
+      const sell = cd.dir === 's', col = sell ? o.c_sc : o.c_bc, off = fs + 16, y = sell ? yH - 5 - off : yL + 5 + off;
       c.textBaseline = sell ? 'bottom' : 'top';
       if (cd.n === CL) {
-        const t = CL + '★'; c.font = font(800, fs + 2);
-        const w = c.measureText(t).width + 10, hh = fs + 8, by = sell ? y - hh + 2 : y - 2;
-        c.fillStyle = col; c.globalAlpha = 0.22; c.beginPath();
-        if (c.roundRect) c.roundRect(x - w / 2, by, w, hh, 5); else c.rect(x - w / 2, by, w, hh);
-        c.fill(); c.globalAlpha = 1; c.strokeStyle = col; c.lineWidth = 1.2; c.stroke();
-        c.fillStyle = col; c.fillText(t, x, sell ? y - 2 : y + 2);
+        const t = CL + '★'; c.font = font(800, fs + 4);
+        const w = c.measureText(t).width + 12, hh = fs + 11, by = sell ? y - hh + 2 : y - 2;
+        c.fillStyle = 'rgba(0,0,0,.8)'; c.beginPath();
+        if (c.roundRect) c.roundRect(x - w / 2, by, w, hh, 6); else c.rect(x - w / 2, by, w, hh);
+        c.fill(); c.fillStyle = col; c.globalAlpha = 0.25; c.fill(); c.globalAlpha = 1;
+        c.strokeStyle = col; c.lineWidth = 1.5; c.stroke();
+        c.fillStyle = col; c.fillText(t, x, sell ? y - 3 : y + 3);
       } else {
-        c.font = font(600, fs - 2); c.fillStyle = col; c.globalAlpha = cd.n === '+' ? 0.6 : 0.85;
-        c.fillText(String(cd.n), x, y); c.globalAlpha = 1;
+        c.font = font(700, fs - 1); c.globalAlpha = cd.n === '+' ? 0.65 : 1;
+        txt(String(cd.n), x, y, col); c.globalAlpha = 1;
       }
     }
   }
@@ -1515,7 +1641,7 @@ let INS = {};
   }
   for (const k of IKEYS) INS[k] = {...ITYPES[k].def, ...(saved[k] || {})};
 }
-const saveInd = () => localStorage.setItem('ind2', JSON.stringify(INS));
+const saveInd = () => setSetting('ind2', JSON.stringify(INS));
 const active = k => INS[k].on && (!INS[k].tfs || INS[k].tfs.includes(tf));
 const plotOn = (c, p) => c[p.vis || 's_' + p.id] !== false;
 
@@ -1680,7 +1806,7 @@ function buildLegends() {
     }
     box.append(h('button', {className: 'lt', title: col ? 'Show indicator legend' : 'Hide indicator legend',   // TradingView-style chevron
       innerHTML: '<svg viewBox="0 0 12 8"><path d="' + (col ? 'M1 1.5l5 5 5-5' : 'M1 6.5l5-5 5 5') + '"/></svg>',
-      onclick: () => { if (col) LEGC.delete(pk); else LEGC.add(pk); localStorage.setItem('legc', JSON.stringify([...LEGC])); buildLegends(); legVals(); }}));
+      onclick: () => { if (col) LEGC.delete(pk); else LEGC.add(pk); setSetting('legc', JSON.stringify([...LEGC])); buildLegends(); legVals(); }}));
     el.append(box); LEG.push(L);
   }
   placeLegends();
@@ -1771,6 +1897,59 @@ function openIndSet(k) {
   });
 }
 
+/* Time axis tools (bottom left): quick ranges and "Go to date" with a calendar.
+   2D = last 2 days of 1H candles, 1W = last week of 4H candles, 1M = last month of 1D candles. */
+const RANGES = [['2D', '1H', 2], ['1W', '4H', 7], ['1M', '1D', 30]];
+let gotoMark = null;   // {t, until}: brief highlight of the bar we jumped to
+const tbar = h('div', {id: 'tbar'});
+RANGES.forEach(([lbl, t, days]) => tbar.append(h('button', {textContent: lbl, title: 'Last ' + (days === 2 ? '2 days' : days === 7 ? 'week' : 'month') + ' of ' + t + ' candles', onclick: () => setRange(t, days)})));
+const gotoBtn = h('button', {className: 'cal', title: 'Go to date (Alt+G)', innerHTML: '<svg viewBox="0 0 20 20"><rect x="3" y="4.5" width="14" height="12.5" rx="2"/><path d="M3 8.5h14M7 2.5v4M13 2.5v4"/></svg>', onclick: () => openGoto()});
+tbar.append(h('span', {className: 'vs'}), gotoBtn);
+el.append(tbar);
+async function setRange(t, days) {
+  if (tf !== t) { tf = t; await show(); }
+  const n = BARS.length; if (!n) return;
+  const start = BARS[n - 1].t - days * 86400;
+  let i = BARS.findIndex(b => b.t > start); if (i < 0) i = 0;
+  chart.timeScale().setVisibleLogicalRange({from: i - 0.5, to: n - 1 + Math.max(2, (n - i) * 0.08)});
+}
+// Jump to a time, keeping the current zoom; the bar that contains the time is centred and briefly highlighted
+function goToTime(t) {
+  const n = BARS.length; if (!n) return;
+  let lo = 0, hi = n - 1, i = 0;
+  if (t >= BARS[n - 1].t) i = n - 1; else if (t > BARS[0].t) { while (lo <= hi) { const m = (lo + hi) >> 1; if (BARS[m].t <= t) { i = m; lo = m + 1; } else hi = m - 1; } }
+  const lr = chart.timeScale().getVisibleLogicalRange(), w = lr ? Math.max(20, lr.to - lr.from) : 120;
+  chart.timeScale().setVisibleLogicalRange({from: i - w / 2, to: i + w / 2});
+  gotoMark = {t: BARS[i].t, until: Date.now() + 4000}; dirty = true;
+  setTimeout(() => { dirty = true; }, 4100);
+}
+function openGoto() {
+  const intra = INTRA.includes(tf), lr = chart.timeScale().getVisibleLogicalRange();
+  const mid = BARS.length ? BARS[Math.min(BARS.length - 1, Math.max(0, Math.round(lr ? (lr.from + lr.to) / 2 : BARS.length - 1)))].t : Date.now() / 1000;
+  const pad = v => String(v).padStart(2, '0'), d = new Date(mid * 1000);
+  // daily and longer bars are UTC days; intraday bars are shown in local time
+  const dv = intra ? d.getFullYear() + '-' + pad(d.getMonth() + 1) + '-' + pad(d.getDate()) : d.toISOString().slice(0, 10);
+  openPop(gotoBtn, p => {
+    const di = h('input', {type: 'date', value: dv, min: BARS.length ? new Date(BARS[0].t * 1000).toISOString().slice(0, 10) : ''});
+    const ti = h('input', {type: 'time', value: intra ? pad(d.getHours()) + ':00' : '00:00'});
+    const go = () => {
+      if (!di.value) return;
+      const [y, m, dd] = di.value.split('-').map(Number), [hh, mm] = (ti.value || '00:00').split(':').map(Number);
+      goToTime(intra ? new Date(y, m - 1, dd, hh, mm).getTime() / 1000 : Date.UTC(y, m - 1, dd) / 1000);
+      closePop();
+    };
+    [di, ti].forEach(x => x.onkeydown = e => { if (e.key === 'Enter') go(); });
+    const row = h('div', {className: 'gorow'}, di);
+    if (intra) row.append(ti);
+    p.append(h('div', {className: 'ttl', textContent: 'Go to'}), row, h('div', {className: 'gorow'}, h('button', {className: 'on', textContent: 'Go to date', onclick: go})));
+    setTimeout(() => { di.focus(); if (di.showPicker) try { di.showPicker(); } catch (e) {} }, 50);   // open the calendar right away where supported
+  });
+}
+function placeTbar() {
+  tbar.style.left = scaleW('left') + 4 + 'px';
+  tbar.style.bottom = Math.max(1, (chart.timeScale().height() - 22) / 2) + 'px';
+}
+
 /* Price scale buttons: A = auto scale, L = logarithmic, at the bottom of the right scale of every pane (shown on hover) */
 let SCB = [];
 const LOGM = () => LC.PriceScaleMode.Logarithmic;
@@ -1782,7 +1961,7 @@ function toggleAuto(i) {
 function toggleLog(i) {
   const lg = chart.priceScale('right', i).options().mode !== LOGM();
   ['right', 'left'].forEach(sd => { try { chart.priceScale(sd, i).applyOptions({mode: lg ? LOGM() : LC.PriceScaleMode.Normal}); } catch (e) {} });
-  if (i === 0) localStorage.setItem('log0', lg ? '1' : '0');
+  if (i === 0) setSetting('log0', lg ? '1' : '0');
   dirty = true;
 }
 function placeScaleBtns() {
@@ -1881,7 +2060,8 @@ const ymd = t => new Date(t * 1000).toISOString().slice(0, 10);
 async function fullImport() {
   if (busy) return;
   if (!confirm('Download all available history for every symbol and calculate all indicators?\n\n' +
-    'Crypto hourly history goes back to 2015 and takes several minutes. Keep this page open until it says Done.')) return;
+    'Bitcoin goes back to 2011 (Bitstamp), Solana to 2020 (Binance), other crypto to its Coinbase listing; indices use all of Yahoo. ' +
+    'The first run takes several minutes; later runs only add what is missing. Keep this page open until it says Done.')) return;
   busy = true; $('rf').disabled = $('fh').disabled = true;
   const errs = [], t0 = Date.now();
   try {
@@ -1891,6 +2071,12 @@ async function fullImport() {
         try {
           await syncBase(s, tf, true, (at, n) => say('Full history: ' + s.id + ' ' + tf + ' ' + ymd(at) + ' (' + n.toLocaleString() + ' bars)'));
         } catch (e) { errs.push(s.id + ' ' + tf + ': ' + e.message); }
+      }
+      if (DEEP[s.id]) for (const tf of ['1D', '1H']) {   // older history from another exchange, before the first Coinbase bar
+        say('Older history: ' + s.id + ' ' + tf + ' from ' + DEEP[s.id].name + '...');
+        try {
+          await backfill(s, tf, (at, n) => say('Older history: ' + s.id + ' ' + tf + ' from ' + DEEP[s.id].name + ' ' + ymd(at) + ' (' + n.toLocaleString() + ' bars)'));
+        } catch (e) { errs.push(s.id + ' ' + tf + ' ' + DEEP[s.id].name + ': ' + e.message); }
       }
       say('Building timeframes: ' + s.id + '...'); await deriveAll(s.id);
       say('Calculating indicators: ' + s.id + '...');
@@ -1904,6 +2090,79 @@ async function fullImport() {
   const mins = ((Date.now() - t0) / 60000).toFixed(1);
   say((errs.length ? 'Done with problems (' + mins + ' min): ' + errs.join(' | ') : 'Done in ' + mins + ' min: full history and indicators stored'));
   dataInfo();
+}
+
+/* ---------- Check & repair stored prices ----------
+   1. Re-download the last 90 days of every daily and hourly series from its source and replace what is stored.
+   2. Crypto trades around the clock, so each bar's open should equal the previous bar's close. Anywhere in the Coinbase
+      history where they differ by more than 2%, re-download those bars. (Before the Coinbase listing, data comes from
+      another exchange and small jumps at the join are normal, so that part is not checked.)
+   Then rebuild all timeframes and indicator values. Returns a list of what changed. */
+// Coinbase returns slightly different candles for the same past bar from one request to the next (cents, sometimes ~0.5% on
+// a high or low), so only differences above 1% count as an error worth replacing. The bar still forming is not compared.
+const sameBar = (a, b, tol = 0.01) => a && ['o', 'h', 'l', 'c'].every(f => Math.abs(a[f] - b[f]) <= tol * Math.max(1e-9, Math.abs(b[f])));
+async function replaceBars(k, fresh, m, g) {   // store wrong (>1% off) and missing bars; returns {fixed, added}
+  const res = {fixed: 0, added: 0};
+  if (!fresh.length) return res;
+  const forming = Math.floor(Date.now() / 1000 / g) * g;
+  const t0 = fresh.reduce((x, b) => Math.min(x, b.t), Infinity), t1 = fresh.reduce((x, b) => Math.max(x, b.t), -Infinity);
+  const stored = new Map((await getRows('bars', k, t0, t1)).map(b => [b.t, b]));
+  const put = fresh.filter(b => {
+    if (b.t >= forming) return true;                             // keep the forming bar current
+    if (!stored.has(b.t)) { res.added++; return true; }           // missing bar
+    if (!sameBar(stored.get(b.t), b)) { res.fixed++; return true; }   // wrong bar
+    return false;
+  });
+  if (put.length) await putBars(k, put, {...m, s: k, last: Math.max(m.last, t1), sync: Date.now()});
+  if (res.fixed || res.added) localStorage.removeItem('bk_' + k);   // force the next GitHub backup of this series (its signature may not change)
+  return res;
+}
+async function repairData(quiet) {
+  if (busy) return;
+  busy = true; $('rf').disabled = $('fh').disabled = $('rp').disabled = true;
+  const report = [], errs = [], now = Math.floor(Date.now() / 1000);
+  try {
+    for (const s of ordered()) {
+      let touched = false;
+      for (const tf of ['1D', '1H']) {
+        const B = BASES[tf], k = key(s.id, tf), m = await getMeta(k);
+        if (!m || !m.last) continue;
+        say('Checking ' + s.id + ' ' + tf + '...');
+        try {
+          const from = Math.floor((now - 90 * 86400) / B.g) * B.g;
+          const n = await replaceBars(k, await (s.src === 'y' ? fetchYahoo(s.code, from, B.y) : fetchCoinbase(s.code, from, B.g)), m, B.g);
+          const add = r => { n.fixed += r.fixed; n.added += r.added; };
+          if (s.src === 'c') {
+            const cbFirst = +localStorage.getItem((tf === '1H' ? 'cbFirstH_' : 'cbFirst_') + s.id) || TMIN;
+            const all = await getBars(k, cbFirst), bad = [];
+            for (let i = 1; i < all.length && all[i].t < from; i++)
+              if (all[i].t - all[i - 1].t === B.g && Math.abs(all[i].o / all[i - 1].c - 1) > 0.02) bad.push(all[i - 1].t);
+            // re-download around each suspicious join, merging nearby ones into one request
+            for (let j = 0; j < bad.length && j < 400;) {
+              const a = bad[j] - 2 * B.g; let b = bad[j] + 3 * B.g;
+              while (j + 1 < bad.length && bad[j + 1] - 2 * B.g <= b + 250 * B.g && bad[j + 1] + 3 * B.g - a < 290 * B.g) { j++; b = bad[j] + 3 * B.g; }
+              j++;
+              add(await replaceBars(k, await fetchCoinbase(s.code, a, B.g, null, b), await getMeta(k), B.g));
+              await sleep(150);
+            }
+          }
+          if (n.fixed || n.added) { report.push(s.id + ' ' + tf + ': ' + [n.fixed ? n.fixed + ' corrected' : '', n.added ? n.added + ' missing added' : ''].filter(Boolean).join(', ')); touched = true; }
+        } catch (e) { errs.push(s.id + ' ' + tf + ': ' + e.message); }
+      }
+      if (touched) {
+        say('Rebuilding ' + s.id + '...');
+        await deriveAll(s.id);
+        try { await computeAnalysis(s.id, false); } catch (e) { errs.push(s.id + ' indicators: ' + e.message); }
+      }
+    }
+  } finally { busy = false; $('rf').disabled = $('fh').disabled = $('rp').disabled = false; }
+  localStorage.setItem('repairedV1', '1');
+  if (report.length && ghOK()) { say('Backing up corrected data...'); try { await backup(); } catch (e) { errs.push('backup: ' + e.message); } }   // so a bad bar can't come back from the backup
+  await show();
+  const msg = (report.length ? 'Data check: ' + report.join(' | ') : 'Data check: all prices match the sources') + (errs.length ? ' | problems: ' + errs.join(' | ') : '');
+  say(msg);
+  if (!quiet || report.length) console.log(msg);
+  return report;
 }
 
 /* ---------- Analysis export (CSV: prices + every indicator column) ---------- */
@@ -1940,8 +2199,9 @@ async function dataInfo() {
   for (const s of ordered()) {
     const parts = [];
     for (const tf of ['1D', '1H']) {
-      const k = key(s.id, tf), n = await countRows('bars', k);
-      if (n) parts.push(tf + ' ' + n.toLocaleString() + ' from ' + ymd(await firstTime('bars', k)));
+      const k = key(s.id, tf), n = await countRows('bars', k), m = await getMeta(k);
+      if (n) parts.push(tf + ' ' + n.toLocaleString() + ' from ' + ymd(await firstTime('bars', k)) +
+        (m && m.deep && m.deepTo ? ' (' + m.deep + ' before ' + ymd(m.deepTo) + ')' : ''));
     }
     let an = 0; for (const t of TFS) an += await countRows('ana', key(s.id, t));
     lines.push(s.id + ': ' + (parts.join(' · ') || 'no data') + (an ? ' · indicators ' + an.toLocaleString() + ' rows' : ''));
@@ -1993,7 +2253,7 @@ function endSD() {
   if (sd.on) {
     sd.b.classList.remove('drag'); sdEnd = Date.now();
     order = [...$('syms').children].map(b => b.dataset.id);
-    localStorage.setItem('order', JSON.stringify(order));
+    setSetting('order', JSON.stringify(order));
     schedBk();
   }
   sd = null;
@@ -2052,6 +2312,79 @@ function schedBk() {
   clearTimeout(bkT);
   if (ghOK()) bkT = setTimeout(() => backupDrawings().catch(e => { $('st').textContent = 'Drawings backup: ' + e.message; }), 15000);
 }
+/* ---------- Settings sync between devices (data/settings.json in the GitHub backup repo) ----------
+   Synced: indicator settings, drawing style defaults, fib templates and default, symbol order, collapsed legends, magnet,
+   candles/line, log scale and the Worker URL. Not synced: current symbol/timeframe and pane heights (per screen), and the
+   GitHub repo/token (never written to the repo). The newest change wins: each device pulls when it opens and on every
+   Refresh, and pushes a few seconds after a setting changes. */
+const SYNC_KEYS = ['ind2', 'dstyle', 'fibTpl', 'fibDef', 'order', 'legc', 'magnet', 'ct', 'log0', WK];
+let setBkT = 0, applyingRemote = false;
+function setSetting(k, v) {   // save a synced setting; schedule the upload
+  v = String(v);
+  if (localStorage.getItem(k) === v) return;
+  localStorage.setItem(k, v);
+  if (applyingRemote) return;
+  localStorage.setItem('settingsAt', String(Date.now()));
+  clearTimeout(setBkT);
+  if (ghOK()) setBkT = setTimeout(() => pushSettings().then(syncInfo).catch(e => say('Settings sync: ' + e.message)), 4000);
+}
+const settingsSnapshot = () => Object.fromEntries(SYNC_KEYS.map(k => [k, localStorage.getItem(k)]));
+async function pushSettings(force, always) {   // force: make this device's settings the newest; always: upload even if unchanged here
+  if (!ghOK()) return;
+  if (force) localStorage.setItem('settingsAt', String(Date.now()));
+  // A device that never changed a setting publishes as the oldest version (at 0), so it can't override a device with real changes
+  const body = JSON.stringify({v: 1, at: +localStorage.getItem('settingsAt') || 0, settings: settingsSnapshot()});
+  const sg = String(hash(body));
+  if (!force && !always && localStorage.getItem('bk_settings') === sg) return;
+  await ghPut('data/settings.json', body, 'sync settings');
+  localStorage.setItem('bk_settings', sg);
+  localStorage.setItem('settingsSync', String(Date.now()));
+}
+// Newer settings on GitHub replace this device's (force: take them regardless). Returns true when applied.
+async function pullSettings(force) {
+  if (!ghOK()) return false;
+  const r = await gh('data/settings.json', {headers: {Accept: 'application/vnd.github.raw+json'}});
+  if (r.status === 404) { await pushSettings(); return false; }   // first device: publish its settings
+  if (!r.ok) throw new Error('GitHub ' + r.status);
+  const j = await r.json(), localAt = +localStorage.getItem('settingsAt') || 0;
+  if (!j || !j.settings) return false;
+  localStorage.setItem('settingsSync', String(Date.now()));
+  if (force || j.at > localAt) {
+    applyingRemote = true;
+    try {
+      for (const k of SYNC_KEYS) if (k in j.settings) {
+        const v = j.settings[k];
+        if (v == null) localStorage.removeItem(k); else localStorage.setItem(k, v);
+      }
+    } finally { applyingRemote = false; }
+    localStorage.setItem('settingsAt', String(j.at));
+    localStorage.setItem('bk_settings', String(hash(JSON.stringify({v: 1, at: j.at, settings: settingsSnapshot()}))));
+    await reloadSettings();
+    return true;
+  }
+  if (localAt > j.at) await pushSettings(false, true);   // GitHub has an older copy: replace it with this device's newer settings
+  return false;
+}
+// Re-read synced settings into the running app
+async function reloadSettings() {
+  try { const s = JSON.parse(localStorage.getItem('ind2') || '{}') || {}; for (const k of IKEYS) INS[k] = {...ITYPES[k].def, ...(s[k] || {})}; } catch (e) {}
+  try { DEF = {color: ACC, width: 2, style: 'solid', ...JSON.parse(localStorage.getItem('dstyle') || '{}')}; } catch (e) {}
+  try { LEGC = new Set(JSON.parse(localStorage.getItem('legc') || '[]')); } catch (e) {}
+  try { order = JSON.parse(localStorage.getItem('order') || '[]') || []; } catch (e) {}
+  magnet = localStorage.getItem('magnet') === '1'; $('dmg').classList.toggle('on', magnet);
+  ct = localStorage.getItem('ct') || 'candle';
+  ps().applyOptions({mode: localStorage.getItem('log0') === '1' ? LOGM() : LC.PriceScaleMode.Normal});
+  if (SD) closeSet(false);   // an open settings dialog would be editing replaced objects
+  structSig = '';            // rebuild indicator panes for the new settings
+  renderSyms();
+  await show();
+}
+function syncInfo() {
+  const at = +localStorage.getItem('settingsSync'), f = {dateStyle: 'short', timeStyle: 'short'};
+  $('sinfo').textContent = !ghOK() ? 'Settings sync needs GitHub setup.'
+    : 'Settings sync between devices is on' + (at ? ' · last synced ' + new Date(at).toLocaleString([], f) : '') + '. The newest change wins.';
+}
+
 async function backup() {
   for (const s of SYMS) for (const t of Object.keys(BASES)) {
     const bars = await getBars(key(s.id, t));
@@ -2063,14 +2396,17 @@ async function backup() {
     localStorage.setItem(bk, sg);
   }
   await backupDrawings();
+  await pushSettings();
 }
 async function restore() {
+  $('st').textContent = 'Restoring settings...';
+  await pullSettings(true);   // take the settings stored on GitHub
   $('st').textContent = 'Restoring drawings...';
   const rd = await gh('data/drawings.json', {headers: {Accept: 'application/vnd.github.raw+json'}});
   if (rd.ok) {
     const j = await rd.json();
     mergeDR(j.drawings);
-    if (!order.length && Array.isArray(j.order)) { order = j.order; localStorage.setItem('order', JSON.stringify(order)); renderSyms(); }
+    if (!order.length && Array.isArray(j.order)) { order = j.order; setSetting('order', JSON.stringify(order)); renderSyms(); }
   } else if (rd.status !== 404) throw new Error('GitHub ' + rd.status);
   for (const s of SYMS) {
     for (const t of Object.keys(BASES)) {
@@ -2082,7 +2418,7 @@ async function restore() {
       if (!bars.length) continue;
       const k = key(s.id, t), m = await getMeta(k);
       const last = bars.reduce((x, b) => Math.max(x, b.t), m ? m.last : 0);
-      await putBars(k, bars, {s: k, last, sync: m ? m.sync : Date.now()});   // merges, never deletes
+      await putBars(k, await onlyNew(k, bars), {...(m || {}), s: k, last, sync: m ? m.sync : Date.now()});   // adds missing bars only: never overwrites what is stored
     }
     await deriveAll(s.id);
     $('st').textContent = 'Calculating indicators: ' + s.id + '...'; await computeAnalysis(s.id, false);
@@ -2111,10 +2447,12 @@ TFS.forEach(t => {
   $('htf').add(new Option(t, t));
 });
 $('htf').onchange = e => { tf = e.target.value; e.target.blur(); show(); };   // blur so 1-7 / C keys stay global
-document.querySelectorAll('#cts button').forEach(b => b.onclick = () => { ct = b.dataset.ct; localStorage.setItem('ct', ct); show(); });
+document.querySelectorAll('#cts button').forEach(b => b.onclick = () => { ct = b.dataset.ct; setSetting('ct', ct); show(); });
 const toggle = open => document.body.classList.toggle('open', open);
 const dlg = open => document.body.classList.toggle('dlg', open);
-$('sg').onclick = () => { dinfo(); dataInfo(); dlg(true); };
+$('sg').onclick = () => { dinfo(); dataInfo(); syncInfo(); dlg(true); };
+$('spu').onclick = guard(async () => { say('Uploading settings...'); await pushSettings(true); syncInfo(); });
+$('spl').onclick = guard(async () => { say('Loading settings...'); await pullSettings(true); syncInfo(); });
 $('mx').onclick = () => dlg(false);
 $('modal').onclick = e => { if (e.target === $('modal')) dlg(false); };
 new MutationObserver(() => { $('st2').textContent = $('st').textContent; }).observe($('st'), {childList: true, characterData: true, subtree: true});
@@ -2126,6 +2464,7 @@ document.addEventListener('pointerdown', e => {
   if (e.target.closest('#chart')) { e.stopPropagation(); e.preventDefault(); }
 }, true);
 document.addEventListener('keydown', e => {
+  if (e.altKey && !e.metaKey && !e.ctrlKey && (e.code === 'KeyG' || e.key.toLowerCase() === 'g')) { e.preventDefault(); openGoto(); return; }   // Go to date
   if (e.metaKey || e.ctrlKey || e.altKey) return;
   if (e.target.closest && e.target.closest('input, select, textarea') && e.key !== 'Escape') return;   // typing in a settings field
   const k = e.key.toLowerCase();
@@ -2146,7 +2485,7 @@ document.addEventListener('keydown', e => {
   else if (k === 'g') setMagnet(!magnet);
   else if (TKEY[k]) setTool(TKEY[k]);
   else if (k === 'r') $('rf').click();
-  else if (k === 'c') { ct = ct === 'line' ? 'candle' : 'line'; localStorage.setItem('ct', ct); show(); }
+  else if (k === 'c') { ct = ct === 'line' ? 'candle' : 'line'; setSetting('ct', ct); show(); }
   else if (/^[1-7]$/.test(k)) { tf = TFS[+k - 1]; show(); }
 });
 
@@ -2156,6 +2495,7 @@ $('rf').onclick = async () => {
   const seq = [SYMS.find(x => x.id === cur), ...ordered().filter(x => x.id !== cur)], errs = [];
   $('rf').disabled = $('fh').disabled = true;
   try {
+    if (ghOK()) { $('st').textContent = 'Syncing settings...'; try { await pullSettings(); } catch (e) { errs.push('settings: ' + e.message); } }
     for (const s of seq) {
       $('st').textContent = 'Syncing ' + s.id + '...';
       try { await sync(s); if (s.id === cur) await show(); }
@@ -2168,14 +2508,16 @@ $('rf').onclick = async () => {
   } finally { busy = false; $('rf').disabled = $('fh').disabled = false; }
   $('st').textContent = errs.length ? errs.join(' | ') : 'Up to date';
   await show();
+  if (!localStorage.getItem('repairedV1')) await repairData(true);   // one-time check of stored prices after this update
 };
 $('fh').onclick = fullImport;
+$('rp').onclick = () => repairData(false);
 $('xa').onclick = () => exportCSV().catch(e => say('Export failed: ' + e.message));
 [['all', 'All symbols'], ...SYMS.map(s => [s.id, s.name])].forEach(([v, t]) => $('xs').add(new Option(t, v)));
 [['all', 'All timeframes'], ...TFS.map(t => [t, t])].forEach(([v, t]) => $('xt').add(new Option(t, v)));
 $('cf').onclick = () => {
   const v = prompt('Cloudflare Worker URL (used for index, DXY and gold data):', localStorage.getItem(WK) || 'https://');
-  if (v) localStorage.setItem(WK, v.trim());
+  if (v) setSetting(WK, v.trim());
 };
 $('ex').onclick = async () => {
   const bars = (await P((await db).transaction('bars').objectStore('bars').getAll()))
@@ -2193,11 +2535,11 @@ $('fi').onchange = async e => {
   for (const k in by) {
     const bars = by[k].map(({s: _s, ...r}) => r), m = await getMeta(k);
     const last = bars.reduce((x, b) => Math.max(x, b.t), m ? m.last : 0);
-    await putBars(k, bars, {s: k, last, sync: m ? m.sync : Date.now()});
+    await putBars(k, await onlyNew(k, bars), {...(m || {}), s: k, last, sync: m ? m.sync : Date.now()});   // adds missing bars only
   }
   if (!Array.isArray(j)) {
     mergeDR(j.drawings);
-    if (Array.isArray(j.order)) { order = j.order; localStorage.setItem('order', JSON.stringify(order)); renderSyms(); }
+    if (Array.isArray(j.order)) { order = j.order; setSetting('order', JSON.stringify(order)); renderSyms(); }
   }
   for (const s of SYMS) { await deriveAll(s.id); say('Calculating indicators: ' + s.id + '...'); await computeAnalysis(s.id, false); }
   e.target.value = '';
@@ -2214,7 +2556,7 @@ $('fi').onchange = async e => {
   if (!(await getMeta(cur))) {
     if (ghOK()) { try { await restore(); await show(); } catch (e) { $('st').textContent = e.message; } }
     $('rf').click();
-  }
+  } else if (ghOK()) pullSettings().catch(e => say('Settings sync: ' + e.message));   // newer settings from another device
 })();
 </script>
 </body>
