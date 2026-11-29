@@ -7,31 +7,48 @@
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-title" content="Charts">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
-<meta name="theme-color" content="#121a24">
+<meta name="theme-color" content="#000000">
 <title>Charts</title>
 <style>
-:root{--bg:#121a24;--panel:#18222f;--line:#243142;--tx:#dbe4ee;--mute:#8497ab;--acc:#e9b44c;--up:#3fb8a5;--dn:#e8645a;box-sizing:border-box}
+:root{--bg:#000;--panel:#0b0d10;--line:#23272d;--tx:#dbe4ee;--mute:#7f8b99;--acc:#e9b44c;--up:#3fb8a5;--dn:#e8645a;box-sizing:border-box}
 *{box-sizing:inherit}
 html,body{height:100%;margin:0;overflow:hidden}
-body{background:var(--bg);color:var(--tx);font:15px/1.4 ui-rounded,"SF Pro Rounded",system-ui,sans-serif;padding:env(safe-area-inset-top,0px) env(safe-area-inset-right,0px) env(safe-area-inset-bottom,0px) env(safe-area-inset-left,0px)}
+body{background:#000;color:var(--tx);font:15px/1.4 ui-rounded,"SF Pro Rounded",system-ui,sans-serif;padding:env(safe-area-inset-top,0px) env(safe-area-inset-right,0px) env(safe-area-inset-bottom,0px) env(safe-area-inset-left,0px)}
 #chart{position:relative;height:100%}
-button{font:inherit;color:var(--tx);background:var(--bg);border:1px solid var(--line);border-radius:8px;padding:8px 10px}
+button{font:inherit;color:var(--tx);background:#000;border:1px solid var(--line);border-radius:8px;padding:8px 10px}
 button:active{background:var(--line)}
 button:disabled{opacity:.5}
 button.on{background:var(--acc);border-color:var(--acc);color:#1a1405;font-weight:600}
 #mb{position:fixed;z-index:30;top:calc(env(safe-area-inset-top,0px) + 8px);left:calc(env(safe-area-inset-left,0px) + 8px);width:40px;height:40px;padding:0;font-size:20px;opacity:.8}
-#hud{position:fixed;z-index:5;top:calc(env(safe-area-inset-top,0px) + 14px);left:calc(env(safe-area-inset-left,0px) + 58px);pointer-events:none;white-space:nowrap;text-shadow:0 0 6px var(--bg),0 0 6px var(--bg)}
+#hud{position:fixed;z-index:5;top:calc(env(safe-area-inset-top,0px) + 14px);left:calc(env(safe-area-inset-left,0px) + 58px);pointer-events:none;white-space:nowrap;text-shadow:0 0 6px #000,0 0 6px #000}
 #px{font-size:19px;font-variant-numeric:tabular-nums;margin:0 8px}
 #tl{color:var(--mute);margin-left:8px}
 .up{color:var(--up)}.dn{color:var(--dn)}
-#side{position:fixed;z-index:20;top:0;bottom:0;left:0;width:min(300px,86vw);background:var(--panel);border-right:1px solid var(--line);padding:calc(env(safe-area-inset-top,0px) + 60px) 14px calc(env(safe-area-inset-bottom,0px) + 14px);overflow-y:auto;transform:translateX(-100%);transition:transform .2s}
+#side{position:fixed;z-index:20;top:0;bottom:0;left:0;width:min(320px,88vw);background:var(--panel);border-right:1px solid var(--line);display:flex;flex-direction:column;padding:calc(env(safe-area-inset-top,0px) + 58px) 12px calc(env(safe-area-inset-bottom,0px) + 12px);transform:translateX(-100%);transition:transform .2s}
 body.open #side{transform:none}
-h3{margin:16px 0 8px;font-size:12px;letter-spacing:.08em;text-transform:uppercase;color:var(--mute)}
-.grid{display:grid;grid-template-columns:1fr 1fr;gap:6px}
-#tfs{grid-template-columns:repeat(4,1fr)}
-.col{display:grid;gap:6px}
+#sc{flex:1;min-height:0;overflow-y:auto}
+h3{margin:14px 0 6px;font-size:11px;letter-spacing:.08em;text-transform:uppercase;color:var(--mute)}
+h3:first-child{margin-top:0}
+#tfs{display:grid;grid-template-columns:repeat(7,1fr);gap:4px}
+#tfs button{padding:6px 0;font-size:13px}
+#cts{display:grid;grid-template-columns:1fr 1fr;gap:4px;margin-top:4px}
+#cts button{padding:5px 0;font-size:13px}
+#syms{display:grid;gap:4px}
+#syms button{display:flex;align-items:baseline;gap:8px;text-align:left;padding:9px 10px;font-weight:400}
+#syms .n{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#syms .p,#syms .c{font-variant-numeric:tabular-nums}
+#syms .c{width:62px;text-align:right;font-size:13px}
+#syms button.on{background:#1b1608;border-color:var(--acc);color:var(--tx)}
+#sb{padding-top:10px;border-top:1px solid var(--line)}
+#sb .row{display:grid;grid-template-columns:1fr 1fr;gap:6px}
 #rf{background:var(--acc);border-color:var(--acc);color:#1a1405;font-weight:600}
-#sync,#st,.hint{color:var(--mute);font-size:13px;margin:10px 0 0;overflow-wrap:anywhere}
+#st,#st2,#sync,.hint{color:var(--mute);font-size:13px;margin:8px 0 0;overflow-wrap:anywhere}
+#st{margin:0 0 8px}
+#modal{position:fixed;inset:0;z-index:40;background:rgba(0,0,0,.65);display:none;align-items:center;justify-content:center;padding:16px}
+body.dlg #modal{display:flex}
+#mp{background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:16px;width:min(380px,100%);max-height:100%;overflow-y:auto}
+#mp .top{display:flex;justify-content:space-between;align-items:center}
+#mp .col{display:grid;gap:6px}
 </style>
 </head>
 <body>
@@ -39,21 +56,22 @@ h3{margin:16px 0 8px;font-size:12px;letter-spacing:.08em;text-transform:uppercas
 <button id="mb" aria-label="Menu">&#9776;</button>
 <div id="hud"><b id="nm"></b><span id="px"></span><span id="chg"></span><span id="tl"></span></div>
 <aside id="side">
-  <h3>Symbol</h3><div id="syms" class="grid"></div>
-  <h3>Timeframe</h3><div id="tfs" class="grid"></div>
-  <h3>Data</h3>
-  <div class="col">
-    <button id="rf">Refresh all</button>
-    <button id="bk">Backup to GitHub</button>
-    <button id="rs">Restore from GitHub</button>
-    <button id="ex">Export file</button>
-    <button id="im">Import file</button>
+  <div id="sc">
+    <h3>Timeframe</h3><div id="tfs"></div>
+    <div id="cts"><button data-ct="candle">Candles</button><button data-ct="line">Line</button></div>
+    <h3>Symbols, 1D close</h3><div id="syms"></div>
   </div>
+  <div id="sb"><p id="st"></p><div class="row"><button id="rf">Refresh</button><button id="sg">Settings</button></div></div>
+</aside>
+<div id="modal"><div id="mp">
+  <div class="top"><b>Settings</b><button id="mx">Close</button></div>
+  <h3>Data</h3>
+  <div class="col"><button id="bk">Backup to GitHub</button><button id="rs">Restore from GitHub</button><button id="ex">Export file</button><button id="im">Import file</button></div>
   <h3>Setup</h3>
   <div class="col"><button id="cf">Worker URL</button><button id="gs">GitHub setup</button></div>
-  <p id="sync"></p><p id="st"></p>
-  <p class="hint">Keys: M menu, 1-7 timeframe, R refresh, Esc close</p>
-</aside>
+  <p id="st2"></p><p id="sync"></p>
+  <p class="hint">Keys: M menu, 1-7 timeframe, C candles/line, R refresh, Esc close</p>
+</div></div>
 <input type="file" id="fi" accept=".json" hidden>
 
 <script src="https://cdn.jsdelivr.net/npm/lightweight-charts@4.1.3/dist/lightweight-charts.standalone.production.js"></script>
@@ -71,6 +89,7 @@ const SYMS = [
   {id:'ETH', name:'Ethereum',           src:'c', code:'ETH-USD'},
   {id:'SOL', name:'Solana',             src:'c', code:'SOL-USD'},
 ];
+const LBL = {NDX:'Nasdaq 100', SPX:'S&amp;P 500', SOX:'Semis (SOX)', DXY:'DXY', XAU:'Gold', BTC:'Bitcoin', ETH:'Ethereum', SOL:'Solana'};   // used via innerHTML
 const TFS = ['1H', '4H', '12H', '1D', '3D', '1W', '1M'];
 const INTRA = ['1H', '4H', '12H'];
 // Fetched series. Everything else is derived from these once, at sync time.
@@ -186,14 +205,17 @@ async function sync(s) {
 /* ---------- Chart + period divider lines ---------- */
 const chart = LightweightCharts.createChart($('chart'), {
   autoSize: true,
-  layout: {background: {color: '#121a24'}, textColor: '#8497ab'},
-  grid: {vertLines: {visible: false}, horzLines: {color: '#1a2533'}},
-  rightPriceScale: {borderColor: '#243142'},
-  timeScale: {borderColor: '#243142', timeVisible: true, secondsVisible: false},
+  layout: {background: {color: '#000000'}, textColor: '#7f8b99'},
+  grid: {vertLines: {visible: false}, horzLines: {color: '#15181c'}},
+  rightPriceScale: {borderColor: '#23272d'},
+  timeScale: {borderColor: '#23272d', timeVisible: true, secondsVisible: false},
 });
-const series = chart.addCandlestickSeries({
+// No horizontal last-price line; the last price stays highlighted on the right-hand scale.
+const candle = chart.addCandlestickSeries({
   upColor: '#3fb8a5', downColor: '#e8645a', wickUpColor: '#3fb8a5', wickDownColor: '#e8645a', borderVisible: false,
+  priceLineVisible: false, lastValueVisible: true,
 });
+const line = chart.addLineSeries({color: '#e9b44c', lineWidth: 2, priceLineVisible: false, lastValueVisible: true, crosshairMarkerVisible: true});
 const cv = document.createElement('canvas');
 cv.style.cssText = 'position:absolute;left:0;top:0;pointer-events:none;z-index:2';
 $('chart').appendChild(cv);
@@ -214,17 +236,21 @@ function draw() {
 chart.timeScale().subscribeVisibleLogicalRangeChange(draw);
 new ResizeObserver(draw).observe($('chart'));
 
-let cur = localStorage.getItem('cur') || 'NDX', tf = localStorage.getItem('tf') || '1H';
+let cur = localStorage.getItem('cur') || 'NDX', tf = localStorage.getItem('tf') || '1H', ct = localStorage.getItem('ct') || 'candle';
 async function show() {
   localStorage.setItem('cur', cur); localStorage.setItem('tf', tf);
   document.querySelectorAll('#syms button').forEach(b => b.classList.toggle('on', b.dataset.id === cur));
   document.querySelectorAll('#tfs button').forEach(b => b.classList.toggle('on', b.dataset.tf === tf));
+  document.querySelectorAll('#cts button').forEach(b => b.classList.toggle('on', b.dataset.ct === ct));
   const s = SYMS.find(x => x.id === cur), k = key(cur, tf), intra = INTRA.includes(tf);
   if (SRC[tf] && !(await getMeta(k)) && (await getMeta(key(cur, SRC[tf])))) await derive(cur, SRC[tf], 0);   // one-time build
   const bars = await getBars(k), m = await getMeta(k);
   chart.applyOptions({timeScale: {timeVisible: intra}});
   const data = bars.map(b => ({time: intra ? b.t - TZ : b.t, open: b.o, high: b.h, low: b.l, close: b.c}));
-  series.setData(data);
+  const useLine = ct === 'line';
+  candle.applyOptions({visible: !useLine}); line.applyOptions({visible: useLine});
+  candle.setData(useLine ? [] : data);
+  line.setData(useLine ? data.map(d => ({time: d.time, value: d.close})) : []);
   const kf = KEY[PERIOD[tf]];
   bounds = [];
   data.forEach((d, i) => { if (i && kf(d.time) !== kf(data[i - 1].time)) bounds.push({time: d.time, label: LABEL(PERIOD[tf], d.time)}); });
@@ -242,6 +268,21 @@ async function show() {
     $('sync').textContent = 'No data for this timeframe yet. Tap Refresh all.';
   }
   requestAnimationFrame(draw);
+  quotes();
+}
+
+/* ---------- Sidebar quotes: latest 1D close and change vs previous 1D close ---------- */
+async function quotes() {
+  const t0 = Math.floor(Date.now() / 1000) - 30 * 86400;
+  for (const s of SYMS) {
+    const el = document.querySelector('#syms button[data-id="' + s.id + '"]');
+    if (!el) continue;
+    const b = await getBars(key(s.id, '1D'), t0), a = b[b.length - 1], p = b[b.length - 2];
+    const d = a && p ? (a.c / p.c - 1) * 100 : null, c = el.querySelector('.c');
+    el.querySelector('.p').textContent = a ? a.c.toLocaleString(undefined, {maximumFractionDigits: 2}) : '';
+    c.textContent = d == null ? '' : (d >= 0 ? '+' : '') + d.toFixed(2) + '%';
+    c.className = 'c ' + (d == null ? '' : d >= 0 ? 'up' : 'dn');
+  }
 }
 
 /* ---------- GitHub backup (base series only: 1H and 1D; derived ones are rebuilt) ---------- */
@@ -300,7 +341,7 @@ $('rs').onclick = guard(restore);
 /* ---------- UI ---------- */
 SYMS.forEach(s => {
   const b = document.createElement('button');
-  b.textContent = s.name; b.dataset.id = s.id; b.onclick = () => { cur = s.id; show(); };
+  b.dataset.id = s.id; b.innerHTML = '<span class="n">' + LBL[s.id] + '</span><span class="p"></span><span class="c"></span>'; b.onclick = () => { cur = s.id; show(); };
   $('syms').appendChild(b);
 });
 TFS.forEach(t => {
@@ -308,14 +349,21 @@ TFS.forEach(t => {
   b.textContent = t; b.dataset.tf = t; b.onclick = () => { tf = t; show(); };
   $('tfs').appendChild(b);
 });
+document.querySelectorAll('#cts button').forEach(b => b.onclick = () => { ct = b.dataset.ct; localStorage.setItem('ct', ct); show(); });
 const toggle = open => document.body.classList.toggle('open', open);
+const dlg = open => document.body.classList.toggle('dlg', open);
+$('sg').onclick = () => dlg(true);
+$('mx').onclick = () => dlg(false);
+$('modal').onclick = e => { if (e.target === $('modal')) dlg(false); };
+new MutationObserver(() => { $('st2').textContent = $('st').textContent; }).observe($('st'), {childList: true, characterData: true, subtree: true});
 $('mb').onclick = () => toggle();
 document.addEventListener('keydown', e => {
   if (e.metaKey || e.ctrlKey || e.altKey) return;
   const k = e.key.toLowerCase();
   if (k === 'm') toggle();
-  else if (k === 'escape') toggle(false);
+  else if (k === 'escape') { if (document.body.classList.contains('dlg')) dlg(false); else toggle(false); }
   else if (k === 'r') $('rf').click();
+  else if (k === 'c') { ct = ct === 'line' ? 'candle' : 'line'; localStorage.setItem('ct', ct); show(); }
   else if (/^[1-7]$/.test(k)) { tf = TFS[+k - 1]; show(); }
 });
 
