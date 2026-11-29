@@ -5,60 +5,102 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="mobile-web-app-capable" content="yes">
-<meta name="apple-mobile-web-app-title" content="Hourly">
+<meta name="apple-mobile-web-app-title" content="Charts">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <meta name="theme-color" content="#121a24">
-<title>Hourly Charts</title>
+<title>Charts</title>
 <style>
 :root{--bg:#121a24;--panel:#18222f;--line:#243142;--tx:#dbe4ee;--mute:#8497ab;--acc:#e9b44c;--up:#3fb8a5;--dn:#e8645a;box-sizing:border-box}
 *{box-sizing:inherit}
-html,body{height:100%;margin:0}
-body{display:flex;flex-direction:column;background:var(--bg);color:var(--tx);font:15px/1.4 ui-rounded,"SF Pro Rounded",system-ui,sans-serif;padding:env(safe-area-inset-top,0) env(safe-area-inset-right,0) env(safe-area-inset-bottom,0) env(safe-area-inset-left,0)}
-#chips{display:flex;gap:6px;overflow-x:auto;padding:10px 12px;border-bottom:1px solid var(--line);scrollbar-width:none}
-#chips::-webkit-scrollbar{display:none}
-button{font:inherit;color:var(--tx);background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:8px 14px;white-space:nowrap}
+html,body{height:100%;margin:0;overflow:hidden}
+body{background:var(--bg);color:var(--tx);font:15px/1.4 ui-rounded,"SF Pro Rounded",system-ui,sans-serif;padding:env(safe-area-inset-top,0px) env(safe-area-inset-right,0px) env(safe-area-inset-bottom,0px) env(safe-area-inset-left,0px)}
+#chart{position:relative;height:100%}
+button{font:inherit;color:var(--tx);background:var(--bg);border:1px solid var(--line);border-radius:8px;padding:8px 10px}
 button:active{background:var(--line)}
 button:disabled{opacity:.5}
-#chips button.on{background:var(--acc);border-color:var(--acc);color:#1a1405;font-weight:600}
-#info{display:flex;justify-content:space-between;align-items:baseline;flex-wrap:wrap;gap:4px 16px;padding:10px 14px}
-#nm{font-weight:600;font-size:17px}
-#px{font-size:22px;font-variant-numeric:tabular-nums;margin:0 8px}
+button.on{background:var(--acc);border-color:var(--acc);color:#1a1405;font-weight:600}
+#mb{position:fixed;z-index:30;top:calc(env(safe-area-inset-top,0px) + 8px);left:calc(env(safe-area-inset-left,0px) + 8px);width:40px;height:40px;padding:0;font-size:20px;opacity:.8}
+#hud{position:fixed;z-index:5;top:calc(env(safe-area-inset-top,0px) + 14px);left:calc(env(safe-area-inset-left,0px) + 58px);pointer-events:none;white-space:nowrap;text-shadow:0 0 6px var(--bg),0 0 6px var(--bg)}
+#px{font-size:19px;font-variant-numeric:tabular-nums;margin:0 8px}
+#tl{color:var(--mute);margin-left:8px}
 .up{color:var(--up)}.dn{color:var(--dn)}
-#sync{color:var(--mute);font-size:13px}
-#chart{flex:1;min-height:0}
-footer{display:flex;flex-wrap:wrap;align-items:center;gap:8px;padding:10px 12px;border-top:1px solid var(--line)}
+#side{position:fixed;z-index:20;top:0;bottom:0;left:0;width:min(300px,86vw);background:var(--panel);border-right:1px solid var(--line);padding:calc(env(safe-area-inset-top,0px) + 60px) 14px calc(env(safe-area-inset-bottom,0px) + 14px);overflow-y:auto;transform:translateX(-100%);transition:transform .2s}
+body.open #side{transform:none}
+h3{margin:16px 0 8px;font-size:12px;letter-spacing:.08em;text-transform:uppercase;color:var(--mute)}
+.grid{display:grid;grid-template-columns:1fr 1fr;gap:6px}
+#tfs{grid-template-columns:repeat(4,1fr)}
+.col{display:grid;gap:6px}
 #rf{background:var(--acc);border-color:var(--acc);color:#1a1405;font-weight:600}
-#st{color:var(--mute);font-size:13px;margin-left:auto;text-align:right;overflow:hidden;text-overflow:ellipsis}
+#sync,#st,.hint{color:var(--mute);font-size:13px;margin:10px 0 0;overflow-wrap:anywhere}
 </style>
 </head>
 <body>
-<div id="chips"></div>
-<section id="info"><div><span id="nm"></span><span id="px"></span><span id="chg"></span></div><div id="sync"></div></section>
 <main id="chart"></main>
-<footer>
-<button id="rf">Refresh</button><button id="ex">Export</button><button id="im">Import</button><button id="cf">Worker URL</button><button id="gs">GitHub setup</button><button id="bk">Backup</button><button id="rs">Restore</button>
-<span id="st"></span>
-</footer>
+<button id="mb" aria-label="Menu">&#9776;</button>
+<div id="hud"><b id="nm"></b><span id="px"></span><span id="chg"></span><span id="tl"></span></div>
+<aside id="side">
+  <h3>Symbol</h3><div id="syms" class="grid"></div>
+  <h3>Timeframe</h3><div id="tfs" class="grid"></div>
+  <h3>Data</h3>
+  <div class="col">
+    <button id="rf">Refresh all</button>
+    <button id="bk">Backup to GitHub</button>
+    <button id="rs">Restore from GitHub</button>
+    <button id="ex">Export file</button>
+    <button id="im">Import file</button>
+  </div>
+  <h3>Setup</h3>
+  <div class="col"><button id="cf">Worker URL</button><button id="gs">GitHub setup</button></div>
+  <p id="sync"></p><p id="st"></p>
+  <p class="hint">Keys: M menu, 1-7 timeframe, R refresh, Esc close</p>
+</aside>
 <input type="file" id="fi" accept=".json" hidden>
 
 <script src="https://cdn.jsdelivr.net/npm/lightweight-charts@4.1.3/dist/lightweight-charts.standalone.production.js"></script>
 <script>
 const $ = id => document.getElementById(id);
 const WK = 'workerUrl';
-const TZ = new Date().getTimezoneOffset() * 60; // show bars in local time
+const TZ = new Date().getTimezoneOffset() * 60;   // intraday bars display in local time
 const SYMS = [
-  {id:'NDX', name:'Nasdaq 100',            src:'y', code:'^NDX'},
-  {id:'SPX', name:'S&P 500',               src:'y', code:'^GSPC'},
-  {id:'SOX', name:'Philadelphia Semis',    src:'y', code:'^SOX'},
-  {id:'DXY', name:'US Dollar Index',       src:'y', code:'DX-Y.NYB'},
-  {id:'XAU', name:'Gold (futures)',        src:'y', code:'GC=F'},
-  {id:'BTC', name:'Bitcoin',               src:'c', code:'BTC-USD'},
-  {id:'ETH', name:'Ethereum',              src:'c', code:'ETH-USD'},
-  {id:'SOL', name:'Solana',                src:'c', code:'SOL-USD'},
+  {id:'NDX', name:'Nasdaq 100',         src:'y', code:'^NDX'},
+  {id:'SPX', name:'S&P 500',            src:'y', code:'^GSPC'},
+  {id:'SOX', name:'Philadelphia Semis', src:'y', code:'^SOX'},
+  {id:'DXY', name:'US Dollar Index',    src:'y', code:'DX-Y.NYB'},
+  {id:'XAU', name:'Gold (futures)',     src:'y', code:'GC=F'},
+  {id:'BTC', name:'Bitcoin',            src:'c', code:'BTC-USD'},
+  {id:'ETH', name:'Ethereum',           src:'c', code:'ETH-USD'},
+  {id:'SOL', name:'Solana',             src:'c', code:'SOL-USD'},
 ];
-const BACKFILL_DAYS = {y: 700, c: 120}; // Yahoo 1h reaches back ~730 days
+const TFS = ['1H', '4H', '12H', '1D', '3D', '1W', '1M'];
+const INTRA = ['1H', '4H', '12H'];
+// Fetched series. Everything else is derived from these once, at sync time.
+const BASES = {
+  '1H': {g: 3600,  y: '1h', days: {y: 700,       c: 120}},
+  '1D': {g: 86400, y: '1d', days: {y: 15 * 365,  c: 5 * 365}},
+};
+const SRC = {'4H': '1H', '12H': '1H', '3D': '1D', '1W': '1D', '1M': '1D'};
+const BUCKET = {   // bucket start (unix s, UTC), anchored to fixed calendar boundaries
+  '4H':  t => Math.floor(t / 14400) * 14400,
+  '12H': t => Math.floor(t / 43200) * 43200,
+  '3D':  t => Math.floor(t / 259200) * 259200,
+  '1W':  t => { const d = Math.floor(t / 86400); return (d - ((d + 3) % 7)) * 86400; },   // Monday
+  '1M':  t => { const x = new Date(t * 1000); return Date.UTC(x.getUTCFullYear(), x.getUTCMonth(), 1) / 1000; },
+};
+// Divider lines per timeframe
+const PERIOD = {'1H': 'day', '4H': 'day', '12H': 'week', '1D': 'week', '3D': 'month', '1W': 'quarter', '1M': 'year'};
+const KEY = {
+  day:     t => Math.floor(t / 86400),
+  week:    t => { const d = Math.floor(t / 86400); return d - ((d + 3) % 7); },
+  month:   t => { const x = new Date(t * 1000); return x.getUTCFullYear() * 12 + x.getUTCMonth(); },
+  quarter: t => { const x = new Date(t * 1000); return x.getUTCFullYear() * 4 + Math.floor(x.getUTCMonth() / 3); },
+  year:    t => new Date(t * 1000).getUTCFullYear(),
+};
+const MON = ['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'];
+const LABEL = (p, t) => { const x = new Date(t * 1000);
+  return p === 'month' ? MON[x.getUTCMonth()] : p === 'quarter' ? 'Q' + (Math.floor(x.getUTCMonth() / 3) + 1) + ' ' + x.getUTCFullYear() : p === 'year' ? String(x.getUTCFullYear()) : ''; };
+const key = (id, tf) => tf === '1H' ? id : id + '|' + tf;
 
-/* ---------- IndexedDB ---------- */
+/* ---------- IndexedDB (bars keyed [series, time]; series = "BTC" for 1H, "BTC|1D", "BTC|4H", ...) ---------- */
 const db = new Promise((res, rej) => {
   const r = indexedDB.open('hourly', 1);
   r.onupgradeneeded = () => {
@@ -69,26 +111,26 @@ const db = new Promise((res, rej) => {
   r.onerror = () => rej(r.error);
 });
 const P = r => new Promise((res, rej) => { r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error); });
-const getBars = async s => P((await db).transaction('bars').objectStore('bars').getAll(IDBKeyRange.bound([s, 0], [s, 9e12])));
+const getBars = async (s, t0 = 0) => P((await db).transaction('bars').objectStore('bars').getAll(IDBKeyRange.bound([s, t0], [s, 9e12])));
 const getMeta = async s => P((await db).transaction('meta').objectStore('meta').get(s));
 async function putBars(s, bars, meta) {
   const d = await db;
   return new Promise((res, rej) => {
     const t = d.transaction(['bars', 'meta'], 'readwrite');
     const b = t.objectStore('bars');
-    bars.forEach(x => b.put({s, ...x}));          // upsert: same [symbol,time] overwrites
+    bars.forEach(x => b.put({...x, s}));           // upsert on [series,time]
     t.objectStore('meta').put(meta);
     t.oncomplete = res; t.onerror = () => rej(t.error);
   });
 }
 
-/* ---------- Fetchers (all return [{t,o,h,l,c,v}], t = unix seconds) ---------- */
-async function fetchCoinbase(code, from) {
+/* ---------- Fetchers (return [{t,o,h,l,c,v}], t = unix seconds) ---------- */
+async function fetchCoinbase(code, from, g) {
   const out = [], now = Math.floor(Date.now() / 1000);
   let start = from;
   while (start < now) {
-    const end = Math.min(start + 299 * 3600, now);
-    const u = `https://api.exchange.coinbase.com/products/${code}/candles?granularity=3600&start=${new Date(start * 1000).toISOString()}&end=${new Date(end * 1000).toISOString()}`;
+    const end = Math.min(start + 299 * g, now);
+    const u = `https://api.exchange.coinbase.com/products/${code}/candles?granularity=${g}&start=${new Date(start * 1000).toISOString()}&end=${new Date(end * 1000).toISOString()}`;
     const r = await fetch(u);
     if (!r.ok) throw new Error('Coinbase ' + r.status);
     (await r.json()).forEach(x => out.push({t: x[0], l: x[1], h: x[2], o: x[3], c: x[4], v: x[5]}));
@@ -96,50 +138,97 @@ async function fetchCoinbase(code, from) {
   }
   return out;
 }
-async function fetchYahoo(code, from) {
+async function fetchYahoo(code, from, iv) {
   const w = localStorage.getItem(WK);
   if (!w) throw new Error('set Worker URL first');
-  const r = await fetch(`${w}?symbol=${encodeURIComponent(code)}&p1=${from}&p2=${Math.floor(Date.now() / 1000)}`);
+  const r = await fetch(`${w}?symbol=${encodeURIComponent(code)}&p1=${from}&p2=${Math.floor(Date.now() / 1000)}&i=${iv}`);
   if (!r.ok) throw new Error('Worker ' + r.status);
   const res = (await r.json())?.chart?.result?.[0];
   if (!res || !res.timestamp) return [];
   const q = res.indicators.quote[0];
   return res.timestamp
-    .map((t, i) => ({t, o: q.open[i], h: q.high[i], l: q.low[i], c: q.close[i], v: q.volume[i] || 0}))
+    .map((t, i) => ({t: iv === '1d' ? Math.floor(t / 86400) * 86400 : t, o: q.open[i], h: q.high[i], l: q.low[i], c: q.close[i], v: q.volume[i] || 0}))
     .filter(b => b.c != null && b.o != null && b.h != null && b.l != null);
 }
 
-/* ---------- Incremental sync ---------- */
-async function sync(s) {
-  const m = await getMeta(s.id);
-  const now = Math.floor(Date.now() / 1000);
-  // Re-fetch from one hour before the last cached bar so the previously forming bar gets overwritten.
-  let from = m && m.last ? m.last - 3600 : now - BACKFILL_DAYS[s.src] * 86400;
-  from = Math.floor(from / 3600) * 3600;
-  const bars = await (s.src === 'y' ? fetchYahoo : fetchCoinbase)(s.code, from);
+/* ---------- Sync: fetch base series, then derive the others once ---------- */
+async function syncBase(s, tf) {
+  const B = BASES[tf], k = key(s.id, tf), m = await getMeta(k), now = Math.floor(Date.now() / 1000);
+  let from = m && m.last ? m.last - B.g : now - B.days[s.src] * 86400;   // re-fetch last bar so a forming bar is overwritten
+  from = Math.floor(from / B.g) * B.g;
+  const bars = await (s.src === 'y' ? fetchYahoo(s.code, from, B.y) : fetchCoinbase(s.code, from, B.g));
   const last = bars.reduce((x, b) => Math.max(x, b.t), m ? m.last : 0);
-  await putBars(s.id, bars, {s: s.id, last, sync: Date.now()});
+  await putBars(k, bars, {s: k, last, sync: Date.now()});
+  return m ? m.last : 0;
+}
+// Incremental: only buckets touched since prevLast are rebuilt; prevLast = 0 rebuilds everything.
+async function derive(id, src, prevLast) {
+  const tfs = Object.keys(SRC).filter(k => SRC[k] === src);
+  const starts = tfs.map(tf => prevLast ? BUCKET[tf](prevLast) : 0);
+  const rows = await getBars(key(id, src), Math.min(...starts));
+  for (const [i, tf] of tfs.entries()) {
+    const out = []; let c = null;
+    for (const b of rows) {
+      if (b.t < starts[i]) continue;
+      const bt = BUCKET[tf](b.t);
+      if (!c || c.t !== bt) { c = {t: bt, o: b.o, h: b.h, l: b.l, c: b.c, v: b.v}; out.push(c); }
+      else { c.h = Math.max(c.h, b.h); c.l = Math.min(c.l, b.l); c.c = b.c; c.v += b.v; }
+    }
+    const k = key(id, tf), m = await getMeta(k);
+    await putBars(k, out, {s: k, last: out.length ? out[out.length - 1].t : (m ? m.last : 0), sync: Date.now()});
+  }
+}
+const deriveAll = async id => { for (const src of Object.keys(BASES)) if (await getMeta(key(id, src))) await derive(id, src, 0); };
+async function sync(s) {
+  for (const tf of Object.keys(BASES)) { const prev = await syncBase(s, tf); await derive(s.id, tf, prev); }
 }
 
-/* ---------- Chart ---------- */
+/* ---------- Chart + period divider lines ---------- */
 const chart = LightweightCharts.createChart($('chart'), {
   autoSize: true,
   layout: {background: {color: '#121a24'}, textColor: '#8497ab'},
-  grid: {vertLines: {color: '#1a2533'}, horzLines: {color: '#1a2533'}},
+  grid: {vertLines: {visible: false}, horzLines: {color: '#1a2533'}},
   rightPriceScale: {borderColor: '#243142'},
   timeScale: {borderColor: '#243142', timeVisible: true, secondsVisible: false},
 });
 const series = chart.addCandlestickSeries({
   upColor: '#3fb8a5', downColor: '#e8645a', wickUpColor: '#3fb8a5', wickDownColor: '#e8645a', borderVisible: false,
 });
+const cv = document.createElement('canvas');
+cv.style.cssText = 'position:absolute;left:0;top:0;pointer-events:none;z-index:2';
+$('chart').appendChild(cv);
+let bounds = [];
+function draw() {
+  const el = $('chart'), w = el.clientWidth, h = el.clientHeight, r = window.devicePixelRatio || 1;
+  if (cv.width !== w * r || cv.height !== h * r) { cv.width = w * r; cv.height = h * r; cv.style.width = w + 'px'; cv.style.height = h + 'px'; }
+  const c = cv.getContext('2d');
+  c.setTransform(r, 0, 0, r, 0, 0); c.clearRect(0, 0, w, h);
+  c.strokeStyle = 'rgba(132,151,171,.4)'; c.setLineDash([3, 4]); c.fillStyle = '#8497ab'; c.font = '11px system-ui';
+  for (const b of bounds) {
+    const x = chart.timeScale().timeToCoordinate(b.time);
+    if (x == null || x < 0 || x > w) continue;
+    c.beginPath(); c.moveTo(Math.round(x) + .5, 0); c.lineTo(Math.round(x) + .5, h - 30); c.stroke();
+    if (b.label) c.fillText(b.label, x + 4, h - 36);
+  }
+}
+chart.timeScale().subscribeVisibleLogicalRangeChange(draw);
+new ResizeObserver(draw).observe($('chart'));
 
-let cur = localStorage.getItem('cur') || 'NDX';
-async function show(id) {
-  cur = id; localStorage.setItem('cur', id);
-  document.querySelectorAll('#chips button').forEach(b => b.classList.toggle('on', b.dataset.id === id));
-  const s = SYMS.find(x => x.id === id), bars = await getBars(id), m = await getMeta(id);
-  $('nm').textContent = s.name;
-  series.setData(bars.map(b => ({time: b.t - TZ, open: b.o, high: b.h, low: b.l, close: b.c})));
+let cur = localStorage.getItem('cur') || 'NDX', tf = localStorage.getItem('tf') || '1H';
+async function show() {
+  localStorage.setItem('cur', cur); localStorage.setItem('tf', tf);
+  document.querySelectorAll('#syms button').forEach(b => b.classList.toggle('on', b.dataset.id === cur));
+  document.querySelectorAll('#tfs button').forEach(b => b.classList.toggle('on', b.dataset.tf === tf));
+  const s = SYMS.find(x => x.id === cur), k = key(cur, tf), intra = INTRA.includes(tf);
+  if (SRC[tf] && !(await getMeta(k)) && (await getMeta(key(cur, SRC[tf])))) await derive(cur, SRC[tf], 0);   // one-time build
+  const bars = await getBars(k), m = await getMeta(k);
+  chart.applyOptions({timeScale: {timeVisible: intra}});
+  const data = bars.map(b => ({time: intra ? b.t - TZ : b.t, open: b.o, high: b.h, low: b.l, close: b.c}));
+  series.setData(data);
+  const kf = KEY[PERIOD[tf]];
+  bounds = [];
+  data.forEach((d, i) => { if (i && kf(d.time) !== kf(data[i - 1].time)) bounds.push({time: d.time, label: LABEL(PERIOD[tf], d.time)}); });
+  $('nm').textContent = s.name; $('tl').textContent = tf;
   if (bars.length) {
     const a = bars[bars.length - 1], p = bars[bars.length - 2] || a, d = (a.c / p.c - 1) * 100;
     $('px').textContent = a.c.toLocaleString(undefined, {maximumFractionDigits: 2});
@@ -150,48 +239,52 @@ async function show(id) {
     chart.timeScale().setVisibleLogicalRange({from: Math.max(0, bars.length - 160), to: bars.length + 5});
   } else {
     $('px').textContent = ''; $('chg').textContent = '';
-    $('sync').textContent = 'No data yet. Tap Refresh to download it.';
+    $('sync').textContent = 'No data for this timeframe yet. Tap Refresh all.';
   }
+  requestAnimationFrame(draw);
 }
 
-/* ---------- GitHub backup (private data repo, one JSON file per symbol) ---------- */
+/* ---------- GitHub backup (base series only: 1H and 1D; derived ones are rebuilt) ---------- */
 const ghOK = () => localStorage.getItem('ghRepo') && localStorage.getItem('ghToken');
 const gh = (path, opt = {}) => fetch(`https://api.github.com/repos/${localStorage.getItem('ghRepo')}/contents/${path}`, {
   cache: 'no-store', ...opt,
   headers: {Authorization: 'Bearer ' + localStorage.getItem('ghToken'), Accept: 'application/vnd.github+json', ...(opt.headers || {})},
 });
+const fname = (id, t) => 'data/' + id + (t === '1H' ? '' : '_' + t) + '.json';
 async function backup() {
-  for (const s of SYMS) {
-    const bars = await getBars(s.id);
+  for (const s of SYMS) for (const t of Object.keys(BASES)) {
+    const bars = await getBars(key(s.id, t));
     if (!bars.length) continue;
-    const l = bars[bars.length - 1], sig = bars.length + ':' + l.t + ':' + l.c;
-    if (localStorage.getItem('bk_' + s.id) === sig) continue;   // unchanged since last backup
-    $('st').textContent = 'Backing up ' + s.id + '...';
-    const path = 'data/' + s.id + '.json';
-    const cur = await gh(path);
+    const l = bars[bars.length - 1], sig = bars.length + ':' + l.t + ':' + l.c, bk = 'bk_' + key(s.id, t);
+    if (localStorage.getItem(bk) === sig) continue;
+    $('st').textContent = 'Backing up ' + s.id + ' ' + t + '...';
+    const path = fname(s.id, t), cur = await gh(path);
     let sha;
     if (cur.ok) sha = (await cur.json()).sha; else if (cur.status !== 404) throw new Error('GitHub ' + cur.status);
-    const put = await gh(path, {method: 'PUT', body: JSON.stringify({message: 'backup ' + s.id, content: btoa(JSON.stringify(bars)), ...(sha ? {sha} : {})})});
+    const put = await gh(path, {method: 'PUT', body: JSON.stringify({message: 'backup ' + s.id + ' ' + t, content: btoa(JSON.stringify(bars)), ...(sha ? {sha} : {})})});
     if (!put.ok) throw new Error('GitHub ' + put.status);
-    localStorage.setItem('bk_' + s.id, sig);
+    localStorage.setItem(bk, sig);
   }
 }
 async function restore() {
   for (const s of SYMS) {
-    $('st').textContent = 'Restoring ' + s.id + '...';
-    const r = await gh('data/' + s.id + '.json', {headers: {Accept: 'application/vnd.github.raw+json'}});
-    if (r.status === 404) continue;
-    if (!r.ok) throw new Error('GitHub ' + r.status);
-    const bars = await r.json();
-    if (!bars.length) continue;
-    const m = await getMeta(s.id);
-    const last = bars.reduce((x, b) => Math.max(x, b.t), m ? m.last : 0);
-    await putBars(s.id, bars, {s: s.id, last, sync: m ? m.sync : Date.now()});   // merges, never deletes
+    for (const t of Object.keys(BASES)) {
+      $('st').textContent = 'Restoring ' + s.id + ' ' + t + '...';
+      const r = await gh(fname(s.id, t), {headers: {Accept: 'application/vnd.github.raw+json'}});
+      if (r.status === 404) continue;
+      if (!r.ok) throw new Error('GitHub ' + r.status);
+      const bars = await r.json();
+      if (!bars.length) continue;
+      const k = key(s.id, t), m = await getMeta(k);
+      const last = bars.reduce((x, b) => Math.max(x, b.t), m ? m.last : 0);
+      await putBars(k, bars, {s: k, last, sync: m ? m.sync : Date.now()});   // merges, never deletes
+    }
+    await deriveAll(s.id);
   }
 }
 const guard = fn => async () => {
   if (!ghOK()) { $('st').textContent = 'Tap GitHub setup first'; return; }
-  try { await fn(); await show(cur); $('st').textContent = 'Done'; }
+  try { await fn(); await show(); $('st').textContent = 'Done'; }
   catch (e) { $('st').textContent = e.message; }
 };
 $('gs').onclick = () => {
@@ -207,8 +300,23 @@ $('rs').onclick = guard(restore);
 /* ---------- UI ---------- */
 SYMS.forEach(s => {
   const b = document.createElement('button');
-  b.textContent = s.id; b.dataset.id = s.id; b.onclick = () => show(s.id);
-  $('chips').appendChild(b);
+  b.textContent = s.name; b.dataset.id = s.id; b.onclick = () => { cur = s.id; show(); };
+  $('syms').appendChild(b);
+});
+TFS.forEach(t => {
+  const b = document.createElement('button');
+  b.textContent = t; b.dataset.tf = t; b.onclick = () => { tf = t; show(); };
+  $('tfs').appendChild(b);
+});
+const toggle = open => document.body.classList.toggle('open', open);
+$('mb').onclick = () => toggle();
+document.addEventListener('keydown', e => {
+  if (e.metaKey || e.ctrlKey || e.altKey) return;
+  const k = e.key.toLowerCase();
+  if (k === 'm') toggle();
+  else if (k === 'escape') toggle(false);
+  else if (k === 'r') $('rf').click();
+  else if (/^[1-7]$/.test(k)) { tf = TFS[+k - 1]; show(); }
 });
 
 $('rf').onclick = async () => {
@@ -216,45 +324,45 @@ $('rf').onclick = async () => {
   $('rf').disabled = true;
   for (const s of order) {
     $('st').textContent = 'Syncing ' + s.id + '...';
-    try { await sync(s); if (s.id === cur) await show(cur); }
+    try { await sync(s); if (s.id === cur) await show(); }
     catch (e) { errs.push(s.id + ': ' + e.message); }
   }
   if (ghOK()) { try { await backup(); } catch (e) { errs.push('backup: ' + e.message); } }
   $('rf').disabled = false;
   $('st').textContent = errs.length ? errs.join(' | ') : 'Up to date';
-  await show(cur);
+  await show();
 };
-
 $('cf').onclick = () => {
-  const v = prompt('Cloudflare Worker URL (used for stock, index and gold data):', localStorage.getItem(WK) || 'https://');
+  const v = prompt('Cloudflare Worker URL (used for index, DXY and gold data):', localStorage.getItem(WK) || 'https://');
   if (v) localStorage.setItem(WK, v.trim());
 };
-
 $('ex').onclick = async () => {
-  const all = await P((await db).transaction('bars').objectStore('bars').getAll());
+  const all = (await P((await db).transaction('bars').objectStore('bars').getAll()))
+    .filter(b => !Object.keys(SRC).some(t => b.s.endsWith('|' + t)));   // base series only
   const a = document.createElement('a');
   a.href = URL.createObjectURL(new Blob([JSON.stringify(all)], {type: 'application/json'}));
-  a.download = 'hourly-archive.json'; a.click();
+  a.download = 'charts-archive.json'; a.click();
 };
 $('im').onclick = () => $('fi').click();
 $('fi').onchange = async e => {
   const f = e.target.files[0]; if (!f) return;
   const by = {};
   JSON.parse(await f.text()).forEach(b => (by[b.s] = by[b.s] || []).push(b));
-  for (const s in by) {
-    const bars = by[s].map(({s: _s, ...r}) => r), m = await getMeta(s);
+  for (const k in by) {
+    const bars = by[k].map(({s: _s, ...r}) => r), m = await getMeta(k);
     const last = bars.reduce((x, b) => Math.max(x, b.t), m ? m.last : 0);
-    await putBars(s, bars, {s, last, sync: m ? m.sync : Date.now()});
+    await putBars(k, bars, {s: k, last, sync: m ? m.sync : Date.now()});
   }
-  await show(cur); $('st').textContent = 'Imported';
+  for (const s of SYMS) await deriveAll(s.id);
+  await show(); $('st').textContent = 'Imported';
 };
 
 (async () => {
   if (navigator.storage && navigator.storage.persist) navigator.storage.persist();
   if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});
-  await show(cur);
+  await show();
   if (!(await getMeta(cur))) {
-    if (ghOK()) { try { await restore(); await show(cur); } catch (e) { $('st').textContent = e.message; } }
+    if (ghOK()) { try { await restore(); await show(); } catch (e) { $('st').textContent = e.message; } }
     $('rf').click();
   }
 })();
