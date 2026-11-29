@@ -10,7 +10,7 @@
 <meta name="theme-color" content="#000000">
 <title>Charts</title>
 <style>
-:root{--bg:#000;--panel:#0b0d10;--line:#23272d;--tx:#dbe4ee;--mute:#7f8b99;--acc:#e9b44c;--up:#3fb8a5;--dn:#e8645a;box-sizing:border-box}
+:root{--bg:#000;--panel:#0b0d10;--line:#23272d;--tx:#dbe4ee;--mute:#7f8b99;--acc:#ffb400;--up:#00d5a0;--dn:#ff4d5e;box-sizing:border-box}
 *{box-sizing:inherit}
 html,body{height:100%;margin:0;overflow:hidden}
 body{background:#000;color:var(--tx);font:15px/1.4 ui-rounded,"SF Pro Rounded",system-ui,sans-serif;padding:env(safe-area-inset-top,0px) env(safe-area-inset-right,0px) env(safe-area-inset-bottom,0px) env(safe-area-inset-left,0px)}
@@ -308,7 +308,7 @@ const el = $('chart');
 const LC = LightweightCharts;
 const chart = LC.createChart(el, {
   autoSize: true,
-  layout: {background: {color: '#000000'}, textColor: '#7f8b99', panes: {separatorColor: '#23272d', separatorHoverColor: 'rgba(233,180,76,.25)', enableResize: true}},
+  layout: {background: {color: '#000000'}, textColor: '#7f8b99', panes: {separatorColor: '#23272d', separatorHoverColor: 'rgba(255,180,0,.25)', enableResize: true}},
   grid: {vertLines: {visible: false}, horzLines: {visible: false}},   // no horizontal grid lines
   crosshair: {mode: LC.CrosshairMode.Normal},                        // follow the pointer, don't snap to open/close
   rightPriceScale: {borderColor: '#23272d', autoScale: true, scaleMargins: {top: 0.08, bottom: 0.08}, minimumWidth: 64},
@@ -317,10 +317,10 @@ const chart = LC.createChart(el, {
 });
 // No horizontal last-price line; the last price stays highlighted on the right-hand scale.
 const candle = chart.addSeries(LC.CandlestickSeries, {
-  upColor: '#3fb8a5', downColor: '#e8645a', wickUpColor: '#3fb8a5', wickDownColor: '#e8645a', borderVisible: false,
+  upColor: '#00d5a0', downColor: '#ff4d5e', wickUpColor: '#00d5a0', wickDownColor: '#ff4d5e', borderVisible: false,
   priceLineVisible: false, lastValueVisible: true,
 });
-const line = chart.addSeries(LC.LineSeries, {color: '#e9b44c', lineWidth: 2, priceLineVisible: false, lastValueVisible: true, crosshairMarkerVisible: true});
+const line = chart.addSeries(LC.LineSeries, {color: '#ffb400', lineWidth: 2, priceLineVisible: false, lastValueVisible: true, crosshairMarkerVisible: true});
 const act = () => ct === 'line' ? line : candle;
 const ps = () => chart.priceScale('right', 0);
 
@@ -341,18 +341,23 @@ asb.onclick = () => setAuto(!autoOn());
 let bounds = [], T = [], G = 3600, GM = null, dirty = true, sig = '';
 
 /* ---------- Drawings: stored per symbol in real time (unix s) + price, so they show on every timeframe ---------- */
+// Colours saved by older versions (muted palette) are upgraded to the vibrant one
+const OLDC = {'#e9b44c': '#ffb400', '#3fb8a5': '#00d5a0', '#e8645a': '#ff4d5e', '#5aa9e8': '#2f9bff', '#a78be8': '#b26bff', '#f08bd0': '#ff4fd8', '#f0a35a': '#ff8a00', '#7fd66b': '#7cff3a', '#ffd84d': '#ffe600'};
+const recol = c => OLDC[String(c).toLowerCase()] || c;
 let DR = {}; try { DR = JSON.parse(localStorage.getItem('drawings') || '{}') || {}; } catch (e) {}
+for (const id in DR) if (Array.isArray(DR[id])) DR[id].forEach(d => { if (d && d.color) d.color = recol(d.color); });
 let tool = 'cursor', sel = null, draft = null, drag = null, swallow = false, bkT = 0;
-const ACC = '#e9b44c';
-const COLORS = ['#e9b44c', '#3fb8a5', '#e8645a', '#5aa9e8', '#a78be8', '#f08bd0', '#dbe4ee', '#8497ab'];
+const ACC = '#ffb400';
+const COLORS = ['#ffb400', '#00d5a0', '#ff4d5e', '#2f9bff', '#b26bff', '#ff4fd8', '#dbe4ee', '#8497ab'];
 const fontOf = d => [11, 13, 16, 20][(d.width || 2) - 1] + 'px ui-rounded, system-ui, sans-serif';   // text: "width" is the font size
 const vis = d => !d.tfs || d.tfs.includes(tf);   // tfs missing = shown on every timeframe
 // Style of the last edited drawing becomes the default for new ones
 let DEF = {color: ACC, width: 2, style: 'solid'};
 try { DEF = {...DEF, ...JSON.parse(localStorage.getItem('dstyle') || '{}')}; } catch (e) {}
+DEF.color = recol(DEF.color);
 const NPTS = {trend: 2, ray: 2, rect: 2, fib: 2, hline: 1, vline: 1, text: 1};
 const TKEY = {t: 'trend', y: 'ray', h: 'hline', v: 'vline', b: 'rect', f: 'fib', n: 'text'};
-const FIB = [[0, '#8497ab'], [0.236, '#e8645a'], [0.382, '#e9b44c'], [0.5, '#3fb8a5'], [0.618, '#5aa9e8'], [0.786, '#a78be8'], [1, '#8497ab']];
+const FIB = [[0, '#c8d3df'], [0.236, '#ff4d5e'], [0.382, '#ffb400'], [0.5, '#00d5a0'], [0.618, '#2f9bff'], [0.786, '#b26bff'], [1, '#c8d3df']];
 const uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
 const fmt = v => v.toLocaleString(undefined, {maximumFractionDigits: Math.abs(v) < 10 ? 4 : 2});
 const mine = () => DR[cur] || [];
@@ -658,8 +663,8 @@ $('dmg').classList.toggle('on', magnet);
 
 /* ---------- Popups (colour, width, style, menus) ---------- */
 const h = (tag, props = {}, ...kids) => { const e = Object.assign(document.createElement(tag), props); e.append(...kids); return e; };
-const PALETTE = ['#e9b44c', '#f0a35a', '#e8645a', '#f08bd0', '#a78be8', '#5aa9e8', '#3fb8a5', '#7fd66b',
-                 '#ffffff', '#dbe4ee', '#b2bcc8', '#8497ab', '#5d6875', '#3a424c', '#ffd84d', '#ff4d4d'];
+const PALETTE = ['#ffb400', '#ff8a00', '#ff4d5e', '#ff1f3d', '#ff4fd8', '#b26bff', '#7c5cff', '#2f9bff',
+                 '#00e5ff', '#00d5a0', '#7cff3a', '#ffe600', '#ffffff', '#c8d3df', '#8a99ab', '#4a5563'];
 const LN = a => '<svg viewBox="0 0 22 12"><path d="M2 6h18" ' + a + '/></svg>';
 const WIDTHS = [1, 2, 3, 4].map(w => [w, LN('stroke-width="' + w + '"') + w + 'px']);
 const STYLES = [['solid', LN('') + 'Solid'], ['dash', LN('stroke-dasharray="5 3"') + 'Dashed'], ['dot', LN('stroke-dasharray="0.1 4" stroke-width="2.2"') + 'Dotted']];
@@ -705,7 +710,7 @@ function dpSync() {
   const d = selD(), box = $('dp'), show = !!d && !draft && !!GM && !(drag && drag.moved);
   box.classList.toggle('show', show);
   if (!show) { if (popAnchor && box.contains(popAnchor)) closePop(); return; }
-  $('dpc').querySelector('.chip').style.background = d.color || (d.type === 'fib' ? 'conic-gradient(#e8645a,#e9b44c,#3fb8a5,#5aa9e8,#a78be8,#e8645a)' : ACC);
+  $('dpc').querySelector('.chip').style.background = d.color || (d.type === 'fib' ? 'conic-gradient(#ff4d5e,#ffb400,#00d5a0,#2f9bff,#b26bff,#ff4d5e)' : ACC);
   $('dpw').querySelector('span').textContent = d.type === 'text' ? ['S', 'M', 'L', 'XL'][(d.width || 2) - 1] : (d.width || 2) + 'px';
   $('dps').innerHTML = (STYLES.find(s => s[0] === (d.style || 'solid')) || STYLES[0])[1].replace(/<\/svg>.*/, '</svg>');
   $('dps').style.display = d.type === 'text' ? 'none' : '';
@@ -859,12 +864,13 @@ const SRCS = {close: b => b.c, open: b => b.o, high: b => b.h, low: b => b.l, hl
 const MAS = ['None', 'SMA', 'EMA', 'WMA', 'RMA', 'SMA + Bollinger'];
 const IND_NAME = {rsi: 'RSI', srsi: 'Stoch RSI'};
 const IND_DEF = {
-  rsi:  {on: true, pane: 1, src: 'close', len: 14, ma: 'SMA', maLen: 14, bb: 2, ob: 70, os: 30, mid: true, fixed: false, c1: '#a78be8', c2: '#e9b44c'},
-  srsi: {on: true, pane: 2, src: 'close', rsiLen: 14, stLen: 14, k: 3, d: 3, ob: 80, os: 20, mid: false, fixed: false, c1: '#5aa9e8', c2: '#f0a35a'},
+  rsi:  {on: true, pane: 1, src: 'close', len: 14, ma: 'SMA', maLen: 14, bb: 2, ob: 70, os: 30, mid: true, fixed: false, c1: '#b26bff', c2: '#ffe600'},
+  srsi: {on: true, pane: 2, src: 'close', rsiLen: 14, stLen: 14, k: 3, d: 3, ob: 80, os: 20, mid: false, fixed: false, c1: '#2f9bff', c2: '#ff8a00'},
 };
 let IND = {};
 try { const s = JSON.parse(localStorage.getItem('ind') || '{}'); for (const k in IND_DEF) IND[k] = {...IND_DEF[k], ...(s[k] || {})}; }
 catch (e) { IND = JSON.parse(JSON.stringify(IND_DEF)); }
+for (const k in IND) { IND[k].c1 = recol(IND[k].c1); IND[k].c2 = recol(IND[k].c2); }
 const saveInd = () => localStorage.setItem('ind', JSON.stringify(IND));
 
 // Moving averages over arrays that may start with nulls (warm-up)
@@ -922,14 +928,52 @@ function stochOf(x, n) {
 }
 
 let IS = [], indS = {};   // all indicator series, and by role
+// Panes in display order, each a list of indicator keys. Pane numbers are kept as 1..n.
+function panesOrder() {
+  const keys = Object.keys(IND).filter(k => IND[k].on);
+  return [...new Set(keys.map(k => +IND[k].pane))].sort((a, b) => a - b).map(v => keys.filter(k => +IND[k].pane === v));
+}
+const normPanes = () => panesOrder().forEach((g, i) => g.forEach(k => { IND[k].pane = i + 1; }));
+function paneAct(k, act) {   // TradingView-style: move pane up/down, merge with neighbour, or split into its own pane
+  normPanes();
+  const G = panesOrder(), i = G.findIndex(g => g.includes(k)), n = i + 1;   // n = this pane's number
+  if (act === 'up') { G[i - 1].forEach(x => { IND[x].pane = n; }); G[i].forEach(x => { IND[x].pane = n - 1; }); }
+  if (act === 'down') { G[i + 1].forEach(x => { IND[x].pane = n; }); G[i].forEach(x => { IND[x].pane = n + 1; }); }
+  if (act === 'mergeUp') IND[k].pane = n - 1;
+  if (act === 'mergeDown') IND[k].pane = n + 1;
+  if (act === 'split') IND[k].pane = n + 0.5;
+  normPanes(); saveInd(); applyInd();
+}
+// Pane heights, remembered per pane content (e.g. "rsi" or "rsi+srsi") so rebuilding never resets them
+let PH = {}; try { PH = JSON.parse(localStorage.getItem('paneH') || '{}') || {}; } catch (e) {}
+let paneKeys = [];
+function savePaneH() {
+  const p = chart.panes(); let ch = false;
+  paneKeys.forEach((g, i) => { const v = p[i + 1] && p[i + 1].getHeight(); if (v > 20 && PH[g] !== v) { PH[g] = v; ch = true; } });
+  if (ch) localStorage.setItem('paneH', JSON.stringify(PH));
+}
+window.addEventListener('pointerup', () => setTimeout(savePaneH, 0));   // after dragging a pane separator
+function sizePanes() {
+  const panes = chart.panes(), n = panes.length - 1;
+  if (!n) return;
+  const H = el.clientHeight - chart.timeScale().height() - n;
+  const def = Math.round(H * (n === 1 ? 0.24 : 0.19));
+  let want = paneKeys.map(g => Math.max(50, PH[g] || def));
+  const sum = want.reduce((a, b) => a + b, 0), cap = H * 0.7;
+  if (sum > cap) want = want.map(v => Math.round(v * cap / sum));   // always leave room for the price pane
+  want = [H - want.reduce((a, b) => a + b, 0), ...want];
+  for (let pass = 0; pass < 3; pass++) panes.forEach((p, i) => { try { p.setHeight(want[i]); } catch (e) {} });   // a few passes so neighbours settle
+}
 function buildInd() {
+  if (paneKeys.length) savePaneH();
   IS.forEach(s => chart.removeSeries(s)); IS = []; indS = {};
   while (chart.panes().length > 1) { try { chart.removePane(chart.panes().length - 1); } catch (e) { break; } }
-  const keys = Object.keys(IND).filter(k => IND[k].on);
-  const slots = [...new Set(keys.map(k => +IND[k].pane))].sort((a, b) => a - b);
+  normPanes();
+  const groups = panesOrder(), keys = groups.flat();
+  paneKeys = groups.map(g => [...g].sort().join('+'));
   const used = {}; let anyLeft = false;
   for (const k of keys) {
-    const cfg = IND[k], pi = slots.indexOf(+cfg.pane) + 1;
+    const cfg = IND[k], pi = +cfg.pane;
     const side = used[pi] ? 'left' : 'right';   // second indicator in a pane gets its own (left) scale
     used[pi] = true; if (side === 'left') anyLeft = true;
     const mk = (color, width, title, extra = {}) => {
@@ -937,14 +981,14 @@ function buildInd() {
       if (cfg.fixed) o.autoscaleInfoProvider = () => ({priceRange: {minValue: 0, maxValue: 100}});
       const s = chart.addSeries(LC.LineSeries, o, pi); IS.push(s); return s;
     };
-    const lvl = (s, price) => s.createPriceLine({price, color: 'rgba(132,151,171,.55)', lineWidth: 1, lineStyle: LC.LineStyle.Dashed, axisLabelVisible: false, title: ''});
+    const lvl = (s, price) => s.createPriceLine({price, color: 'rgba(170,185,205,.55)', lineWidth: 1, lineStyle: LC.LineStyle.Dashed, axisLabelVisible: false, title: ''});
     const r = {};
     if (k === 'rsi') {
       r.main = mk(cfg.c1, 2, 'RSI ' + cfg.len);
       if (cfg.ma !== 'None') r.ma = mk(cfg.c2, 1, cfg.ma.split(' ')[0]);
       if (cfg.ma === 'SMA + Bollinger') {
-        r.bu = mk('rgba(132,151,171,.7)', 1, '', {lastValueVisible: false});
-        r.bl = mk('rgba(132,151,171,.7)', 1, '', {lastValueVisible: false});
+        r.bu = mk('rgba(0,229,255,.6)', 1, '', {lastValueVisible: false});
+        r.bl = mk('rgba(0,229,255,.6)', 1, '', {lastValueVisible: false});
       }
     } else {
       r.main = mk(cfg.c1, 2, 'K');
@@ -956,8 +1000,7 @@ function buildInd() {
   }
   buildLegends();
   chart.applyOptions({leftPriceScale: {visible: anyLeft}});
-  const panes = chart.panes(), n = panes.length - 1;
-  if (n) { const ih = Math.max(80, Math.round(el.clientHeight * (n === 1 ? 0.24 : 0.19))); for (let i = 1; i <= n; i++) try { panes[i].setHeight(ih); } catch (e) {} }
+  sizePanes();
   dirty = true;
 }
 function indData(bars, intra) {
@@ -1009,7 +1052,17 @@ function buildLegends() {
       const gear = h('button', {innerHTML: '&#9881;', title: 'Settings', onclick: () => openIndSet(k)});
       const del = h('button', {innerHTML: '&#10005;', title: 'Remove', onclick: () => { cfg.on = false; saveInd(); applyInd(); }});
       const nm = h('span', {className: 'nm', textContent: legName(k)});
-      const it = h('div', {className: 'it' + (cfg.hide ? ' off' : ''), ondblclick: () => openIndSet(k)}, nm, ...vals.map(v => v.span), eye, gear, del);
+      const more = h('button', {innerHTML: '&#8943;', title: 'Move / merge pane'});
+      more.onclick = () => {
+        const G = panesOrder(), i = G.findIndex(g => g.includes(k)), last = i === G.length - 1;
+        const items = [];
+        if (i > 0) items.push(['up', '&#8593;&nbsp; Move pane up'], ['mergeUp', '&#8689;&nbsp; Merge into pane above']);
+        if (!last) items.push(['down', '&#8595;&nbsp; Move pane down'], ['mergeDown', '&#8690;&nbsp; Merge into pane below']);
+        if (G[i].length > 1) items.push(['split', '&#8644;&nbsp; Move to its own pane']);
+        if (!items.length) items.push(['', '<span style="color:var(--mute)">Only one pane</span>']);
+        listPop(more, items, null, a => { if (a) paneAct(k, a); });
+      };
+      const it = h('div', {className: 'it' + (cfg.hide ? ' off' : ''), ondblclick: () => openIndSet(k)}, nm, ...vals.map(v => v.span), eye, gear, more, del);
       box.append(it); L.items.push({k, it, vals});
     }
     el.append(box); LEG.push(L);
@@ -1035,14 +1088,21 @@ chart.subscribeCrosshairMove(legVals);
 $('fx').onclick = () => openPop($('fx'), p => {
   const l = h('div', {className: 'list'});
   for (const k in IND) {
-    const row = h('button', {onclick: () => { IND[k].on = !IND[k].on; if (IND[k].on) IND[k].hide = false; saveInd(); applyInd(); closePop(); }},
+    const row = h('button', {onclick: () => {
+        IND[k].on = !IND[k].on;
+        if (IND[k].on) { IND[k].hide = false; IND[k].pane = panesOrder().length + 1; }   // a new indicator opens in a new pane at the bottom
+        saveInd(); applyInd(); closePop(); }},
       h('span', {className: 'ck', textContent: IND[k].on ? '✓' : ''}), IND_LONG[k]);
     l.append(row);
   }
   p.append(h('div', {className: 'ttl', textContent: 'Indicators'}), l);
 });
 function openIndSet(k) {
-  const pane = ['pane', 'Pane', 'sel', [[1, 'Pane 1'], [2, 'Pane 2']]], scale = ['fixed', 'Fixed 0-100 scale', 'chk'];
+  normPanes();
+  const np = panesOrder().length, alone = panesOrder().some(g => g.length === 1 && g[0] === k);
+  const pOpts = Array.from({length: np}, (_, i) => [i + 1, 'Pane ' + (i + 1)]);
+  if (!alone) pOpts.push([np + 1, 'New pane at bottom']);
+  const pane = ['pane', 'Pane', 'sel', pOpts], scale = ['fixed', 'Fixed 0-100 scale', 'chk'];
   const lv = [['ob', 'Overbought', 'num', {min: 0, max: 100}], ['os', 'Oversold', 'num', {min: 0, max: 100}], ['mid', 'Middle line (50)', 'chk']];
   const len = n => [n[0], n[1], 'num', {min: 1, max: 500}];
   const tabs = k === 'rsi' ? {
@@ -1056,7 +1116,7 @@ function openIndSet(k) {
   };
   openSet({
     title: IND_LONG[k], obj: IND[k], tabs,
-    hint: 'Placement: put both indicators on the same pane to overlay them; the second then uses the left value scale. Drag the line between panes to resize.',
+    hint: 'Indicators sharing a pane overlay each other; the second uses the left value scale. You can also use the ⋯ button on the pane label to move or merge panes, and drag the line between panes to resize.',
     apply: () => { saveInd(); applyInd(); },
     defaults: () => ({...IND_DEF[k]}),
   });
