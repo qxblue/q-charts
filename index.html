@@ -34,6 +34,15 @@ body.draw #dt{display:flex}
 #dt button.on{background:var(--acc)}
 #dt svg{width:20px;height:20px;stroke:currentColor;fill:none;stroke-width:1.6;stroke-linecap:round;stroke-linejoin:round}
 #dt .sep{height:1px;background:var(--line);margin:2px 4px}
+#dp{position:fixed;z-index:10;top:calc(env(safe-area-inset-top,0px) + 46px);left:calc(env(safe-area-inset-left,0px) + 58px);display:none;flex-direction:column;gap:5px;background:rgba(11,13,16,.94);border:1px solid var(--line);border-radius:10px;padding:6px;max-width:calc(100vw - 70px)}
+#dp.show{display:flex}
+#dp .r{display:flex;flex-wrap:wrap;gap:4px;align-items:center}
+#dp button{height:28px;min-width:28px;padding:0 6px;font-size:12px;border-radius:6px;display:flex;align-items:center;justify-content:center}
+#dp .sw{width:24px;min-width:24px;height:24px;padding:0;border-radius:50%;border:2px solid transparent}
+#dp .sw.on{border-color:#fff}
+#dp svg{width:22px;height:12px;stroke:currentColor;fill:none;stroke-linecap:round}
+#dp .lbl{color:var(--mute);font-size:11px;margin-right:2px}
+#dp .gap{width:6px}
 #as{position:absolute;z-index:3;padding:2px 8px;font-size:12px;border-radius:6px;opacity:.85}
 #side{position:fixed;z-index:20;top:0;bottom:0;left:0;width:min(320px,88vw);background:var(--panel);border-right:1px solid var(--line);display:flex;flex-direction:column;padding:calc(env(safe-area-inset-top,0px) + 58px) 12px calc(env(safe-area-inset-bottom,0px) + 12px);transform:translateX(-100%);transition:transform .2s}
 body.open #side{transform:none}
@@ -80,8 +89,15 @@ body.dlg #modal{display:flex}
   <button data-tool="fib" title="Fib retracement (F)"><svg viewBox="0 0 20 20"><path d="M3 4h14M3 8h14M3 12h14M3 16h14"/></svg></button>
   <button data-tool="text" title="Text note (N)"><svg viewBox="0 0 20 20"><path d="M5 5h10M10 5v11"/></svg></button>
   <div class="sep"></div>
+  <button id="dmg" title="Magnet: snap to open/high/low/close (G)"><svg viewBox="0 0 20 20"><path d="M5 3v7a5 5 0 0 0 10 0V3h-3.5v7a1.5 1.5 0 0 1-3 0V3z"/><path d="M5 6.5h3.5M11.5 6.5H15"/></svg></button>
+  <div class="sep"></div>
   <button id="ddel" title="Delete selected (Del)"><svg viewBox="0 0 20 20"><path d="M4 6h12M8 6V4h4v2M6 6l1 10h6l1-10"/></svg></button>
   <button id="dclr" title="Remove all drawings on this symbol"><svg viewBox="0 0 20 20"><path d="M5 5l10 10M15 5L5 15"/></svg></button>
+</div>
+<div id="dp">
+  <div class="r" id="dpc"></div>
+  <div class="r" id="dps"></div>
+  <div class="r" id="dpt"><span class="lbl">Show on</span></div>
 </div>
 <aside id="side">
   <div id="sc">
@@ -94,11 +110,12 @@ body.dlg #modal{display:flex}
 <div id="modal"><div id="mp">
   <div class="top"><b>Settings</b><button id="mx">Close</button></div>
   <h3>Data</h3>
-  <div class="col"><button id="bk">Backup to GitHub</button><button id="rs">Restore from GitHub</button><button id="ex">Export file</button><button id="im">Import file</button></div>
+  <div class="col"><button id="bk">Backup prices + drawings to GitHub</button><button id="rs">Restore prices + drawings from GitHub</button><button id="ex">Export file</button><button id="im">Import file</button></div>
+  <p class="hint" id="dinfo"></p>
   <h3>Setup</h3>
   <div class="col"><button id="cf">Worker URL</button><button id="gs">GitHub setup</button></div>
   <p id="st2"></p><p id="sync"></p>
-  <p class="hint">Keys: M menu, 1-7 timeframe, C candles/line, R refresh, A auto scale, D drawing tools, T trend, Y ray, H horizontal, V vertical, B rectangle, F fib, N text, Del delete drawing, Esc cancel/close</p>
+  <p class="hint">Keys: M menu, 1-7 timeframe, C candles/line, R refresh, A auto scale, D drawing tools, T trend, Y ray, H horizontal, V vertical, B rectangle, F fib, N text, G magnet, Del delete drawing, Esc cancel/close</p>
 </div></div>
 <input type="file" id="fi" accept=".json" hidden>
 
@@ -275,7 +292,13 @@ let bounds = [], T = [], G = 3600, GM = null, dirty = true, sig = '';
 /* ---------- Drawings: stored per symbol in real time (unix s) + price, so they show on every timeframe ---------- */
 let DR = {}; try { DR = JSON.parse(localStorage.getItem('drawings') || '{}') || {}; } catch (e) {}
 let tool = 'cursor', sel = null, draft = null, drag = null, swallow = false, bkT = 0;
-const ACC = '#e9b44c', TXT = '13px ui-rounded, system-ui, sans-serif';
+const ACC = '#e9b44c';
+const COLORS = ['#e9b44c', '#3fb8a5', '#e8645a', '#5aa9e8', '#a78be8', '#f08bd0', '#dbe4ee', '#8497ab'];
+const fontOf = d => [11, 13, 16, 20][(d.width || 2) - 1] + 'px ui-rounded, system-ui, sans-serif';   // text: "width" is the font size
+const vis = d => !d.tfs || d.tfs.includes(tf);   // tfs missing = shown on every timeframe
+// Style of the last edited drawing becomes the default for new ones
+let DEF = {color: ACC, width: 2, style: 'solid'};
+try { DEF = {...DEF, ...JSON.parse(localStorage.getItem('dstyle') || '{}')}; } catch (e) {}
 const NPTS = {trend: 2, ray: 2, rect: 2, fib: 2, hline: 1, vline: 1, text: 1};
 const TKEY = {t: 'trend', y: 'ray', h: 'hline', v: 'vline', b: 'rect', f: 'fib', n: 'text'};
 const FIB = [[0, '#8497ab'], [0.236, '#e8645a'], [0.382, '#e9b44c'], [0.5, '#3fb8a5'], [0.618, '#5aa9e8'], [0.786, '#a78be8'], [1, '#8497ab']];
@@ -283,7 +306,24 @@ const uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 
 const fmt = v => v.toLocaleString(undefined, {maximumFractionDigits: Math.abs(v) < 10 ? 4 : 2});
 const mine = () => DR[cur] || [];
 function saveDR() { localStorage.setItem('drawings', JSON.stringify(DR)); dirty = true; schedBk(); }
-function add(d) { d.id = uid(); (DR[cur] = DR[cur] || []).push(d); sel = d.id; saveDR(); }
+function add(d) {
+  const {color, ...rest} = DEF;
+  d = {...(d.type === 'fib' ? rest : DEF), ...d, id: uid()};   // fib keeps its multi-colour levels until a colour is picked
+  (DR[cur] = DR[cur] || []).push(d); sel = d.id; saveDR();
+}
+const selD = () => sel && mine().find(d => d.id === sel);
+function setProp(k, v) {
+  const d = selD(); if (!d) return;
+  if (v === undefined) delete d[k]; else d[k] = v;
+  if (k !== 'tfs') { DEF[k] = v; localStorage.setItem('dstyle', JSON.stringify(DEF)); }
+  saveDR();
+}
+function toggleTf(t) {
+  const d = selD(); if (!d) return;
+  const s = new Set(d.tfs || TFS);
+  if (s.has(t)) { if (s.size === 1) return; s.delete(t); } else s.add(t);   // keep at least one
+  setProp('tfs', s.size === TFS.length ? undefined : TFS.filter(x => s.has(x)));
+}
 function delSel() { if (!sel) return false; DR[cur] = mine().filter(d => d.id !== sel); sel = null; saveDR(); return true; }
 function clearAll() {
   if (!mine().length) return;
@@ -322,6 +362,26 @@ function lToT(l) {
 }
 const scr = q => { const y = act().priceToCoordinate(q.p); return y == null ? null : {x: GM.x0 + tToL(q.t) * GM.sp, y}; };
 const toPt = o => ({t: Math.round(lToT((o.x - GM.x0) / GM.sp)), p: act().coordinateToPrice(o.y)});
+// Magnet: snap to the nearest open/high/low/close of the bar under the pointer when within reach; otherwise free placement.
+let BARS = [], magnet = localStorage.getItem('magnet') === '1';
+function toPtM(o, tol) {
+  const q = toPt(o);
+  if (!magnet || !BARS.length) return q;
+  const i = Math.round((o.x - GM.x0) / GM.sp);
+  if (i < 0 || i >= BARS.length) return q;
+  const b = BARS[i], reach = Math.max(tol * 2, 16);
+  let best = null, bd = reach;
+  for (const p of [b.o, b.h, b.l, b.c]) {
+    const y = act().priceToCoordinate(p);
+    if (y != null && Math.abs(y - o.y) < bd) { bd = Math.abs(y - o.y); best = p; }
+  }
+  return best == null ? q : {t: b.t, p: best};
+}
+function setMagnet(on) {
+  magnet = on; localStorage.setItem('magnet', on ? '1' : '0');
+  $('dmg').classList.toggle('on', on);
+  if (on) toggleDraw(true);
+}
 function far(a, b) {
   const dx = b.x - a.x, dy = b.y - a.y, L = Math.hypot(dx, dy);
   if (L < 1e-6) return b;
@@ -344,36 +404,41 @@ function shape(d) {
       const lv = FIB.map(([f, col]) => { const p = d.pts[1].p + (d.pts[0].p - d.pts[1].p) * f; return {f, col, p, y: act().priceToCoordinate(p)}; }).filter(o => o.y != null);
       return {P: Pt, lv, x1, x2, segs: [[a, b], ...lv.map(o => [{x: x1, y: o.y}, {x: x2, y: o.y}])]};
     }
-    case 'text': { ctx.save(); ctx.font = TXT; const w = ctx.measureText(d.text || '').width; ctx.restore();
-      return {P: Pt, segs: [], box: {x: a.x, y: a.y - 14, w, h: 18}}; }
+    case 'text': { const fs = [11, 13, 16, 20][(d.width || 2) - 1];
+      ctx.save(); ctx.font = fontOf(d); const w = ctx.measureText(d.text || '').width; ctx.restore();
+      return {P: Pt, segs: [], box: {x: a.x, y: a.y - fs, w, h: fs + 5}}; }
   }
   return null;
 }
 function seg(c, a, b) { c.beginPath(); c.moveTo(a.x, a.y); c.lineTo(b.x, b.y); c.stroke(); }
 function paint(c, d, on) {
   const s = shape(d); if (!s) return;
-  const col = d.color || ACC;
-  c.lineWidth = on ? 2 : 1.5; c.strokeStyle = col; c.fillStyle = col; c.setLineDash([]);
+  const col = d.color || ACC, lw = (d.width || 2) + (on ? 0.5 : 0), ga = c.globalAlpha;
+  const dash = d.style === 'dash' ? [lw * 4, lw * 3] : d.style === 'dot' ? [0.1, lw * 2.5 + 1] : [];
+  c.lineWidth = lw; c.strokeStyle = col; c.fillStyle = col; c.setLineDash([]);
   if (d.type === 'rect') {
     const [a, b] = s.P;
-    c.globalAlpha = 0.12; c.fillRect(Math.min(a.x, b.x), Math.min(a.y, b.y), Math.abs(b.x - a.x), Math.abs(b.y - a.y)); c.globalAlpha = 1;
+    c.globalAlpha = ga * 0.12; c.fillRect(Math.min(a.x, b.x), Math.min(a.y, b.y), Math.abs(b.x - a.x), Math.abs(b.y - a.y)); c.globalAlpha = ga;
   }
+  c.lineCap = d.style === 'dot' ? 'round' : 'butt';
   if (d.type === 'fib') {
     const [a, b] = s.P;
-    c.setLineDash([4, 4]); c.lineWidth = 1; c.strokeStyle = 'rgba(132,151,171,.6)'; seg(c, a, b); c.setLineDash([]);
+    c.setLineDash([4, 4]); c.lineWidth = 1; c.strokeStyle = 'rgba(132,151,171,.6)'; seg(c, a, b);
     c.font = '11px system-ui';
     for (const o of s.lv) {
-      c.strokeStyle = c.fillStyle = o.col; c.lineWidth = on ? 1.5 : 1;
+      c.strokeStyle = c.fillStyle = d.color || o.col; c.lineWidth = lw; c.setLineDash(dash);
       seg(c, {x: s.x1, y: o.y}, {x: s.x2, y: o.y});
       c.fillText(o.f + ' (' + fmt(o.p) + ')', s.x1 + 3, o.y - 3);
     }
   } else if (d.type === 'text') {
-    c.font = TXT; c.fillText(d.text || '', s.P[0].x, s.P[0].y);
-    if (on) { c.lineWidth = 1; c.setLineDash([2, 2]); c.strokeRect(s.box.x - 3, s.box.y - 2, s.box.w + 6, s.box.h + 2); c.setLineDash([]); }
+    c.font = fontOf(d); c.fillText(d.text || '', s.P[0].x, s.P[0].y);
+    if (on) { c.lineWidth = 1; c.setLineDash([2, 2]); c.strokeRect(s.box.x - 3, s.box.y - 2, s.box.w + 6, s.box.h + 2); }
   } else {
+    c.setLineDash(dash);
     for (const [p, q] of s.segs) seg(c, p, q);
   }
-  if (d.type === 'hline') { c.font = '11px system-ui'; const t = fmt(d.pts[0].p); c.fillText(t, GM.pw - c.measureText(t).width - 6, s.P[0].y - 4); }
+  c.setLineDash([]); c.lineCap = 'butt';
+  if (d.type === 'hline') { c.font = '11px system-ui'; const t = fmt(d.pts[0].p); c.fillText(t, GM.pw - c.measureText(t).width - 6, s.P[0].y - 4 - lw / 2); }
   if (on) for (const q of s.P) {
     c.beginPath(); c.arc(q.x, q.y, 4.5, 0, 7);
     c.fillStyle = '#000'; c.fill(); c.lineWidth = 1.5; c.strokeStyle = col; c.stroke();
@@ -392,7 +457,9 @@ function hit(p, tol) {
     if (i >= 0) return {d: s0, h: i};
   }
   for (let i = list.length - 1; i >= 0; i--) {
-    const d = list[i], s = shape(d);
+    const d = list[i];
+    if (!vis(d)) continue;
+    const s = shape(d);
     if (!s) continue;
     if (s.box && p.x >= s.box.x - 4 && p.x <= s.box.x + s.box.w + 4 && p.y >= s.box.y - 4 && p.y <= s.box.y + s.box.h + 4) return {d, h: -1};
     if (s.segs.some(([a, b]) => dseg(p, a, b) <= tol)) return {d, h: -1};
@@ -408,6 +475,7 @@ function render() {
   asb.style.right = ps().width() + 6 + 'px';
   asb.style.bottom = chart.timeScale().height() + 6 + 'px';
   asb.classList.toggle('on', autoOn());
+  dpSync();
   GM = geo();
   if (!GM) return;
   const {pw, ph} = GM;
@@ -420,8 +488,11 @@ function render() {
     if (b.label) c.fillText(b.label, x + 4, ph - 6);
   }
   c.setLineDash([]);
-  for (const d of mine()) paint(c, d, d.id === sel);
-  if (draft) paint(c, draft, true);
+  for (const d of mine()) {
+    if (vis(d)) paint(c, d, d.id === sel);
+    else if (d.id === sel) { c.globalAlpha = 0.35; paint(c, d, true); c.globalAlpha = 1; }   // hidden here, but still being edited
+  }
+  if (draft) paint(c, {...DEF, ...draft}, true);
   c.restore();
 }
 // Redraw only when the view actually moved (pan, zoom, price scale drag, resize) or something changed.
@@ -461,7 +532,7 @@ el.addEventListener('pointerdown', e => {
   if (p.x < 0 || p.y < 0 || p.x >= GM.pw || p.y >= GM.ph) return;
   if (tool !== 'cursor') {
     swallow = true;
-    const q = toPt(p);
+    const q = toPtM(p, tolOf(e));
     if (q.p != null) {
       if (draft) { draft.pts[1] = q; commit(); }
       else if (NPTS[tool] === 1) {
@@ -502,12 +573,12 @@ window.addEventListener('pointermove', e => {
   }
   GM = geo(); if (!GM) return;
   const p = pos(e);
-  if (draft) { const q = toPt(p); if (q.p != null) draft.pts[1] = q; }
+  if (draft) { const q = toPtM(p, tolOf(e)); if (q.p != null) draft.pts[1] = q; }
   else {
     const dx = p.x - drag.at.x, dy = p.y - drag.at.y;
     if (!drag.moved && Math.abs(dx) + Math.abs(dy) < 3) return;
     drag.moved = true;
-    if (drag.h >= 0) { const q = toPt(p); if (q.p != null) drag.d.pts[drag.h] = q; }
+    if (drag.h >= 0) { const q = toPtM(p, tolOf(e)); if (q.p != null) drag.d.pts[drag.h] = q; }
     else { const np = drag.orig.map(o => toPt({x: o.x + dx, y: o.y + dy})); if (np.every(q => q.p != null)) drag.d.pts = np; }
   }
   dirty = true;
@@ -524,6 +595,38 @@ document.querySelectorAll('#dt button[data-tool]').forEach(b => b.onclick = () =
 $('ddel').onclick = () => { if (!delSel()) clearAll(); };
 $('dclr').onclick = clearAll;
 $('db').onclick = () => toggleDraw();
+$('dmg').onclick = () => setMagnet(!magnet);
+$('dmg').classList.toggle('on', magnet);
+
+/* ---------- Properties panel for the selected drawing ---------- */
+{
+  const mk = (box, html, cls, fn, title) => {
+    const b = document.createElement('button');
+    b.innerHTML = html; if (cls) b.className = cls; if (title) b.title = title;
+    b.onclick = fn; $(box).appendChild(b); return b;
+  };
+  COLORS.forEach(c => { const b = mk('dpc', '', 'sw', () => setProp('color', c), c); b.style.background = c; b.dataset.c = c; });
+  const ln = a => '<svg viewBox="0 0 22 12"><path d="M2 6h18" ' + a + '/></svg>';
+  [['solid', '', 'Solid'], ['dash', 'stroke-dasharray="5 3"', 'Dashed'], ['dot', 'stroke-dasharray="0.1 4" stroke-width="2.2"', 'Dotted']]
+    .forEach(([v, a, t]) => { mk('dps', ln(a), '', () => setProp('style', v), t).dataset.ls = v; });
+  $('dps').appendChild(Object.assign(document.createElement('span'), {className: 'gap'}));
+  [1, 2, 3, 4].forEach(w => { mk('dps', ln('stroke-width="' + w + '"'), '', () => setProp('width', w), w + ' px (text: size ' + w + ')').dataset.lw = w; });
+  $('dps').appendChild(Object.assign(document.createElement('span'), {className: 'gap'}));
+  mk('dps', '<svg viewBox="0 0 20 20" style="height:16px;width:16px"><path d="M4 6h12M8 6V4h4v2M6 6l1 10h6l1-10" stroke-width="1.6"/></svg>', '', () => delSel(), 'Delete drawing (Del)');
+  mk('dpt', 'All', '', () => setProp('tfs', undefined), 'Show on every timeframe').dataset.all = '1';
+  TFS.forEach(t => { mk('dpt', t, '', () => toggleTf(t), 'Show/hide on ' + t).dataset.tf = t; });
+}
+function dpSync() {
+  const d = selD();
+  $('dp').classList.toggle('show', !!d && !draft);
+  if (!d) return;
+  const col = d.color || (d.type === 'fib' ? null : ACC);
+  document.querySelectorAll('#dpc .sw').forEach(b => b.classList.toggle('on', b.dataset.c === col));
+  document.querySelectorAll('#dps [data-ls]').forEach(b => b.classList.toggle('on', b.dataset.ls === (d.style || 'solid')));
+  document.querySelectorAll('#dps [data-lw]').forEach(b => b.classList.toggle('on', +b.dataset.lw === (d.width || 2)));
+  document.querySelectorAll('#dpt [data-tf]').forEach(b => b.classList.toggle('on', !d.tfs || d.tfs.includes(b.dataset.tf)));
+  document.querySelector('#dpt [data-all]').classList.toggle('on', !d.tfs);
+}
 
 /* ---------- View ---------- */
 function marks() {
@@ -545,7 +648,7 @@ async function show() {
   candle.applyOptions({visible: !useLine}); line.applyOptions({visible: useLine});
   candle.setData(useLine ? [] : data);
   line.setData(useLine ? data.map(d => ({time: d.time, value: d.close})) : []);
-  T = bars.map(b => b.t); G = GS[tf]; draft = null; drag = null;
+  T = bars.map(b => b.t); BARS = bars; G = GS[tf]; draft = null; drag = null;
   if (!mine().some(d => d.id === sel)) sel = null;
   const kf = KEY[PERIOD[tf]];
   bounds = [];
@@ -657,6 +760,15 @@ async function backupDrawings() {
   if (localStorage.getItem('bk_drawings') === sg) return;
   await ghPut('data/drawings.json', s, 'backup drawings');
   localStorage.setItem('bk_drawings', sg);
+  localStorage.setItem('bk_drawings_at', Date.now());
+  dinfo();
+}
+function dinfo() {
+  const n = Object.values(DR).reduce((a, l) => a + (Array.isArray(l) ? l.length : 0), 0), at = +localStorage.getItem('bk_drawings_at');
+  const f = {dateStyle: 'short', timeStyle: 'short'};
+  $('dinfo').textContent = 'Drawings: ' + n + ' saved in this browser. ' +
+    (!ghOK() ? 'GitHub backup is not set up (Export file keeps a copy).'
+      : 'Backed up to data/drawings.json ' + (at ? 'on ' + new Date(at).toLocaleString([], f) : '(not yet)') + ', and again 15 s after each change.');
 }
 function schedBk() {
   clearTimeout(bkT);
@@ -723,7 +835,7 @@ $('htf').onchange = e => { tf = e.target.value; e.target.blur(); show(); };   //
 document.querySelectorAll('#cts button').forEach(b => b.onclick = () => { ct = b.dataset.ct; localStorage.setItem('ct', ct); show(); });
 const toggle = open => document.body.classList.toggle('open', open);
 const dlg = open => document.body.classList.toggle('dlg', open);
-$('sg').onclick = () => dlg(true);
+$('sg').onclick = () => { dinfo(); dlg(true); };
 $('mx').onclick = () => dlg(false);
 $('modal').onclick = e => { if (e.target === $('modal')) dlg(false); };
 new MutationObserver(() => { $('st2').textContent = $('st').textContent; }).observe($('st'), {childList: true, characterData: true, subtree: true});
@@ -748,6 +860,7 @@ document.addEventListener('keydown', e => {
   else if (k === 'm') toggle();
   else if (k === 'd') toggleDraw();
   else if (k === 'a') setAuto(!autoOn());
+  else if (k === 'g') setMagnet(!magnet);
   else if (TKEY[k]) setTool(TKEY[k]);
   else if (k === 'r') $('rf').click();
   else if (k === 'c') { ct = ct === 'line' ? 'candle' : 'line'; localStorage.setItem('ct', ct); show(); }
