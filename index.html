@@ -14,7 +14,8 @@
 *{box-sizing:inherit}
 html,body{height:100%;margin:0;overflow:hidden}
 body{background:#000;color:var(--tx);font:15px/1.4 ui-rounded,"SF Pro Rounded",system-ui,sans-serif;padding:env(safe-area-inset-top,0px) env(safe-area-inset-right,0px) env(safe-area-inset-bottom,0px) env(safe-area-inset-left,0px)}
-#chart{position:relative;height:100%}
+#chart{position:relative;height:calc(100% - 30px)}
+#bbar{height:30px;display:flex;align-items:center;padding:0 6px;border-top:1px solid var(--line)}
 button{font:inherit;color:var(--tx);background:#000;border:1px solid var(--line);border-radius:8px;padding:8px 10px}
 button:active{background:var(--line)}
 button:disabled{opacity:.5}
@@ -56,7 +57,7 @@ body.draw #dt{display:flex}
 #pop .gorow{display:flex;gap:6px;margin-top:6px}
 #pop .gorow input{font:inherit;font-size:14px;color:var(--tx);background:#000;border:1px solid var(--line);border-radius:6px;padding:5px 8px;color-scheme:dark}
 #pop .gorow button{flex:1;padding:6px 10px;font-size:13px}
-#tbar{position:absolute;z-index:6;display:flex;gap:3px;align-items:center;background:rgba(0,0,0,.85);border-radius:6px;padding:0 2px}
+#tbar{display:flex;gap:3px;align-items:center}
 #tbar button{height:22px;min-width:30px;padding:0 6px;font-size:12px;font-weight:600;border:0;border-radius:5px;background:transparent;color:var(--mute);display:flex;align-items:center;justify-content:center}
 #tbar button:hover{background:#252a31;color:var(--tx)}
 #tbar .cal svg{width:16px;height:16px;stroke:currentColor;fill:none;stroke-width:1.6;stroke-linecap:round}
@@ -155,6 +156,7 @@ body.dlg #modal,body.idlg #imodal{display:flex}
 </head>
 <body>
 <main id="chart"></main>
+<div id="bbar"></div>
 <button id="mb" aria-label="Menu">&#9776;</button>
 <button id="db" aria-label="Drawing tools" title="Drawing tools (D)">&#9998;</button>
 <div id="hud"><b id="nm"></b><span id="px"></span><span id="chg"></span><select id="htf" aria-label="Timeframe"></select><button id="fx" title="Indicators">&#402;x</button></div>
@@ -781,7 +783,7 @@ function render() {
   c.setTransform(r, 0, 0, r, 0, 0); c.clearRect(0, 0, w, h);
 
   GM = geo();
-  for (const f of [dpSync, placeLegends, placeScaleBtns, placeTbar]) { try { f(); } catch (e) { reportErr(e); } }   // independent: one failing never hides the others
+  for (const f of [dpSync, placeLegends, placeScaleBtns]) { try { f(); } catch (e) { reportErr(e); } }   // independent: one failing never hides the others
   if (!GM) return;
   const {pw, ph, ox, fh} = GM;
   c.translate(ox, 0);
@@ -1526,7 +1528,9 @@ function paintTD(c, D, o) {
     const x1 = X(L.from), x2 = X(L.to);
     c.strokeStyle = col; c.lineWidth = 1.5; c.setLineDash(dash); c.globalAlpha = 0.85;
     c.beginPath(); c.moveTo(x1, y); c.lineTo(x2, y); c.stroke();
-    c.setLineDash([]); c.globalAlpha = 1; c.font = font(600, 10);
+    c.setLineDash([]); c.globalAlpha = 1;
+    if (dense) return;   // zoomed out: lines only, labels would just clutter
+    c.font = font(600, 10);
     const pad = 3, w = c.measureText(tag).width + 2 * pad, hh = 13;
     const xa = Math.max(x1, 0), xb = Math.min(x2, GM.pw);
     const lx = xb - xa > w + 8 ? (xa + xb) / 2 - w / 2 : xa + 2;   // centred; a very short visible piece: at its start
@@ -1899,7 +1903,7 @@ function openIndSet(k) {
   });
 }
 
-/* Time axis tools (bottom left): quick ranges and "Go to date" with a calendar.
+/* Bottom bar tools (left, below the time axis): quick ranges and "Go to date" with a calendar.
    2D = last 2 days of 1H candles, 1W = last week of 4H candles, 1M = last month of 1D candles. */
 const RANGES = [['2D', '1H', 2], ['1W', '4H', 7], ['1M', '1D', 30]];
 let gotoMark = null;   // {t, until}: brief highlight of the bar we jumped to
@@ -1907,7 +1911,7 @@ const tbar = h('div', {id: 'tbar'});
 RANGES.forEach(([lbl, t, days]) => tbar.append(h('button', {textContent: lbl, title: 'Last ' + (days === 2 ? '2 days' : days === 7 ? 'week' : 'month') + ' of ' + t + ' candles', onclick: () => setRange(t, days)})));
 const gotoBtn = h('button', {className: 'cal', title: 'Go to date (Alt+G)', innerHTML: '<svg viewBox="0 0 20 20"><rect x="3" y="4.5" width="14" height="12.5" rx="2"/><path d="M3 8.5h14M7 2.5v4M13 2.5v4"/></svg>', onclick: () => openGoto()});
 tbar.append(h('span', {className: 'vs'}), gotoBtn);
-el.append(tbar);
+$('bbar').append(tbar);   // bar below the chart: never covers the dates
 async function setRange(t, days) {
   if (tf !== t) { tf = t; await show(); }
   const n = BARS.length; if (!n) return;
@@ -1946,10 +1950,6 @@ function openGoto() {
     p.append(h('div', {className: 'ttl', textContent: 'Go to'}), row, h('div', {className: 'gorow'}, h('button', {className: 'on', textContent: 'Go to date', onclick: go})));
     setTimeout(() => { di.focus(); if (di.showPicker) try { di.showPicker(); } catch (e) {} }, 50);   // open the calendar right away where supported
   });
-}
-function placeTbar() {
-  tbar.style.left = scaleW('left') + 4 + 'px';
-  tbar.style.bottom = Math.max(1, (chart.timeScale().height() - 22) / 2) + 'px';
 }
 
 /* Price scale buttons: A = auto scale, L = logarithmic, at the bottom of the right scale of every pane (shown on hover) */
