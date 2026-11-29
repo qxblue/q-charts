@@ -2122,6 +2122,41 @@ async function replaceBars(k, fresh, m, g) {   // store wrong (>1% off) and miss
   if (res.fixed || res.added) localStorage.removeItem('bk_' + k);   // force the next GitHub backup of this series (its signature may not change)
   return res;
 }
+// Missing bars: not every Coinbase server has every bar (seen around maintenance windows: the same request returned the
+// hours 1 time in 4). Rebuild each missing bar from finer candles first, then retry full-page requests a few times.
+// Bars no server has (real outages) simply stay missing.
+async function fillGaps(s, k, g, cbFirst) {
+  const all = await getBars(k, cbFirst), miss = [], forming = Math.floor(Date.now() / 1000 / g) * g;
+  for (let i = 1; i < all.length && miss.length < 200; i++)
+    for (let t = all[i - 1].t + g; t < all[i].t && t <= all[i - 1].t + 48 * g && miss.length < 200; t += g) miss.push(t);
+  if (!miss.length) return {fixed: 0, added: 0};
+  const found = new Map();
+  for (let pass = 0; pass < 2; pass++) for (const t of miss) {   // two passes: a different server may answer the second time
+    if (found.has(t)) continue;
+    const b = await cbAgg(s.code, t, g).catch(() => null); if (b) found.set(t, b);
+    await sleep(pass ? 400 : 120);
+  }
+  let left = miss.filter(t => !found.has(t));
+  for (let attempt = 0; attempt < 5 && left.length; attempt++) {
+    const covered = new Set();
+    for (const t of left) {
+      if (covered.has(t)) continue;
+      for (const r of await fetchCoinbase(s.code, t - 150 * g, g, null, Math.min(t + 148 * g, forming))) if (left.includes(r.t) && !found.has(r.t)) found.set(r.t, r);
+      left.filter(x => Math.abs(x - t) < 140 * g).forEach(x => covered.add(x));
+      await sleep(400);
+    }
+    left = left.filter(t => !found.has(t));
+  }
+  // Last resort for the few bars Coinbase still won't serve: the exchange already used for this coin's early history
+  // (Bitstamp for BTC, Binance for SOL), which traded continuously; prices there differ by fractions of a percent.
+  const D = DEEP[s.id];
+  for (let i = 0; D && i < left.length;) {
+    let j = i; while (j + 1 < left.length && left[j + 1] - left[j] === g) j++;   // one request per run of missing bars
+    for (const r of await D.fetch(left[i], left[j], g).catch(() => [])) if (left.includes(r.t)) found.set(r.t, r);
+    i = j + 1; await sleep(200);
+  }
+  return replaceBars(k, [...found.values()], await getMeta(k), g);
+}
 async function repairData(quiet) {
   if (busy) return;
   busy = true; $('rf').disabled = $('fh').disabled = $('rp').disabled = true;
@@ -2143,8 +2178,6 @@ async function repairData(quiet) {
             for (let i = 1; i < all.length && all[i].t < from; i++) {
               const gap = all[i].t - all[i - 1].t;
               if (gap === B.g && Math.abs(all[i].o / all[i - 1].c - 1) > 0.02) bad.push(all[i - 1].t);
-              // missing bars: Coinbase sometimes fills hours in later (seen for SOL), so ask again; real outages simply stay empty
-              else if (gap > B.g) for (let t = all[i - 1].t + B.g; t < all[i].t && t <= all[i - 1].t + 48 * B.g; t += B.g) bad.push(t);
             }
             // re-download around each suspicious join, merging nearby ones into one request
             for (let j = 0; j < bad.length && j < 400;) {
@@ -2154,6 +2187,7 @@ async function repairData(quiet) {
               add(await replaceBars(k, await fetchCoinbase(s.code, a, B.g, null, b), await getMeta(k), B.g));
               await sleep(150);
             }
+            add(await fillGaps(s, k, B.g, cbFirst));   // missing bars anywhere in the Coinbase history
           }
           if (n.fixed || n.added) { report.push(s.id + ' ' + tf + ': ' + [n.fixed ? n.fixed + ' corrected' : '', n.added ? n.added + ' missing added' : ''].filter(Boolean).join(', ')); touched = true; }
         } catch (e) { errs.push(s.id + ' ' + tf + ': ' + e.message); }
