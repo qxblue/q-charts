@@ -1,0 +1,209 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Hourly">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="theme-color" content="#121a24">
+<title>Hourly Charts</title>
+<style>
+:root{--bg:#121a24;--panel:#18222f;--line:#243142;--tx:#dbe4ee;--mute:#8497ab;--acc:#e9b44c;--up:#3fb8a5;--dn:#e8645a;box-sizing:border-box}
+*{box-sizing:inherit}
+html,body{height:100%;margin:0}
+body{display:flex;flex-direction:column;background:var(--bg);color:var(--tx);font:15px/1.4 ui-rounded,"SF Pro Rounded",system-ui,sans-serif;padding:env(safe-area-inset-top,0) env(safe-area-inset-right,0) env(safe-area-inset-bottom,0) env(safe-area-inset-left,0)}
+#chips{display:flex;gap:6px;overflow-x:auto;padding:10px 12px;border-bottom:1px solid var(--line);scrollbar-width:none}
+#chips::-webkit-scrollbar{display:none}
+button{font:inherit;color:var(--tx);background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:8px 14px;white-space:nowrap}
+button:active{background:var(--line)}
+button:disabled{opacity:.5}
+#chips button.on{background:var(--acc);border-color:var(--acc);color:#1a1405;font-weight:600}
+#info{display:flex;justify-content:space-between;align-items:baseline;flex-wrap:wrap;gap:4px 16px;padding:10px 14px}
+#nm{font-weight:600;font-size:17px}
+#px{font-size:22px;font-variant-numeric:tabular-nums;margin:0 8px}
+.up{color:var(--up)}.dn{color:var(--dn)}
+#sync{color:var(--mute);font-size:13px}
+#chart{flex:1;min-height:0}
+footer{display:flex;align-items:center;gap:8px;padding:10px 12px;border-top:1px solid var(--line)}
+#rf{background:var(--acc);border-color:var(--acc);color:#1a1405;font-weight:600}
+#st{color:var(--mute);font-size:13px;margin-left:auto;text-align:right;overflow:hidden;text-overflow:ellipsis}
+</style>
+</head>
+<body>
+<div id="chips"></div>
+<section id="info"><div><span id="nm"></span><span id="px"></span><span id="chg"></span></div><div id="sync"></div></section>
+<main id="chart"></main>
+<footer>
+<button id="rf">Refresh</button><button id="ex">Export</button><button id="im">Import</button><button id="cf">Worker URL</button>
+<span id="st"></span>
+</footer>
+<input type="file" id="fi" accept=".json" hidden>
+
+<script src="https://cdn.jsdelivr.net/npm/lightweight-charts@4.1.3/dist/lightweight-charts.standalone.production.js"></script>
+<script>
+const $ = id => document.getElementById(id);
+const WK = 'workerUrl';
+const TZ = new Date().getTimezoneOffset() * 60; // show bars in local time
+const SYMS = [
+  {id:'NDX', name:'Nasdaq 100',            src:'y', code:'^NDX'},
+  {id:'SPX', name:'S&P 500',               src:'y', code:'^GSPC'},
+  {id:'SOX', name:'Philadelphia Semis',    src:'y', code:'^SOX'},
+  {id:'DXY', name:'US Dollar Index',       src:'y', code:'DX-Y.NYB'},
+  {id:'XAU', name:'Gold (futures)',        src:'y', code:'GC=F'},
+  {id:'BTC', name:'Bitcoin',               src:'c', code:'BTC-USD'},
+  {id:'ETH', name:'Ethereum',              src:'c', code:'ETH-USD'},
+  {id:'SOL', name:'Solana',                src:'c', code:'SOL-USD'},
+];
+const BACKFILL_DAYS = {y: 700, c: 120}; // Yahoo 1h reaches back ~730 days
+
+/* ---------- IndexedDB ---------- */
+const db = new Promise((res, rej) => {
+  const r = indexedDB.open('hourly', 1);
+  r.onupgradeneeded = () => {
+    r.result.createObjectStore('bars', {keyPath: ['s', 't']});
+    r.result.createObjectStore('meta', {keyPath: 's'});
+  };
+  r.onsuccess = () => res(r.result);
+  r.onerror = () => rej(r.error);
+});
+const P = r => new Promise((res, rej) => { r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error); });
+const getBars = async s => P((await db).transaction('bars').objectStore('bars').getAll(IDBKeyRange.bound([s, 0], [s, 9e12])));
+const getMeta = async s => P((await db).transaction('meta').objectStore('meta').get(s));
+async function putBars(s, bars, meta) {
+  const d = await db;
+  return new Promise((res, rej) => {
+    const t = d.transaction(['bars', 'meta'], 'readwrite');
+    const b = t.objectStore('bars');
+    bars.forEach(x => b.put({s, ...x}));          // upsert: same [symbol,time] overwrites
+    t.objectStore('meta').put(meta);
+    t.oncomplete = res; t.onerror = () => rej(t.error);
+  });
+}
+
+/* ---------- Fetchers (all return [{t,o,h,l,c,v}], t = unix seconds) ---------- */
+async function fetchCoinbase(code, from) {
+  const out = [], now = Math.floor(Date.now() / 1000);
+  let start = from;
+  while (start < now) {
+    const end = Math.min(start + 299 * 3600, now);
+    const u = `https://api.exchange.coinbase.com/products/${code}/candles?granularity=3600&start=${new Date(start * 1000).toISOString()}&end=${new Date(end * 1000).toISOString()}`;
+    const r = await fetch(u);
+    if (!r.ok) throw new Error('Coinbase ' + r.status);
+    (await r.json()).forEach(x => out.push({t: x[0], l: x[1], h: x[2], o: x[3], c: x[4], v: x[5]}));
+    start = end;
+  }
+  return out;
+}
+async function fetchYahoo(code, from) {
+  const w = localStorage.getItem(WK);
+  if (!w) throw new Error('set Worker URL first');
+  const r = await fetch(`${w}?symbol=${encodeURIComponent(code)}&p1=${from}&p2=${Math.floor(Date.now() / 1000)}`);
+  if (!r.ok) throw new Error('Worker ' + r.status);
+  const res = (await r.json())?.chart?.result?.[0];
+  if (!res || !res.timestamp) return [];
+  const q = res.indicators.quote[0];
+  return res.timestamp
+    .map((t, i) => ({t, o: q.open[i], h: q.high[i], l: q.low[i], c: q.close[i], v: q.volume[i] || 0}))
+    .filter(b => b.c != null && b.o != null && b.h != null && b.l != null);
+}
+
+/* ---------- Incremental sync ---------- */
+async function sync(s) {
+  const m = await getMeta(s.id);
+  const now = Math.floor(Date.now() / 1000);
+  // Re-fetch from one hour before the last cached bar so the previously forming bar gets overwritten.
+  let from = m && m.last ? m.last - 3600 : now - BACKFILL_DAYS[s.src] * 86400;
+  from = Math.floor(from / 3600) * 3600;
+  const bars = await (s.src === 'y' ? fetchYahoo : fetchCoinbase)(s.code, from);
+  const last = bars.reduce((x, b) => Math.max(x, b.t), m ? m.last : 0);
+  await putBars(s.id, bars, {s: s.id, last, sync: Date.now()});
+}
+
+/* ---------- Chart ---------- */
+const chart = LightweightCharts.createChart($('chart'), {
+  autoSize: true,
+  layout: {background: {color: '#121a24'}, textColor: '#8497ab'},
+  grid: {vertLines: {color: '#1a2533'}, horzLines: {color: '#1a2533'}},
+  rightPriceScale: {borderColor: '#243142'},
+  timeScale: {borderColor: '#243142', timeVisible: true, secondsVisible: false},
+});
+const series = chart.addCandlestickSeries({
+  upColor: '#3fb8a5', downColor: '#e8645a', wickUpColor: '#3fb8a5', wickDownColor: '#e8645a', borderVisible: false,
+});
+
+let cur = localStorage.getItem('cur') || 'NDX';
+async function show(id) {
+  cur = id; localStorage.setItem('cur', id);
+  document.querySelectorAll('#chips button').forEach(b => b.classList.toggle('on', b.dataset.id === id));
+  const s = SYMS.find(x => x.id === id), bars = await getBars(id), m = await getMeta(id);
+  $('nm').textContent = s.name;
+  series.setData(bars.map(b => ({time: b.t - TZ, open: b.o, high: b.h, low: b.l, close: b.c})));
+  if (bars.length) {
+    const a = bars[bars.length - 1], p = bars[bars.length - 2] || a, d = (a.c / p.c - 1) * 100;
+    $('px').textContent = a.c.toLocaleString(undefined, {maximumFractionDigits: 2});
+    $('chg').textContent = (d >= 0 ? '+' : '') + d.toFixed(2) + '%';
+    $('chg').className = d >= 0 ? 'up' : 'dn';
+    const f = {dateStyle: 'short', timeStyle: 'short'};
+    $('sync').textContent = 'Last bar ' + new Date(a.t * 1000).toLocaleString([], f) + ' | synced ' + new Date(m.sync).toLocaleString([], f);
+    chart.timeScale().setVisibleLogicalRange({from: Math.max(0, bars.length - 160), to: bars.length + 5});
+  } else {
+    $('px').textContent = ''; $('chg').textContent = '';
+    $('sync').textContent = 'No data yet. Tap Refresh to download it.';
+  }
+}
+
+/* ---------- UI ---------- */
+SYMS.forEach(s => {
+  const b = document.createElement('button');
+  b.textContent = s.id; b.dataset.id = s.id; b.onclick = () => show(s.id);
+  $('chips').appendChild(b);
+});
+
+$('rf').onclick = async () => {
+  const order = [SYMS.find(x => x.id === cur), ...SYMS.filter(x => x.id !== cur)], errs = [];
+  $('rf').disabled = true;
+  for (const s of order) {
+    $('st').textContent = 'Syncing ' + s.id + '...';
+    try { await sync(s); if (s.id === cur) await show(cur); }
+    catch (e) { errs.push(s.id + ': ' + e.message); }
+  }
+  $('rf').disabled = false;
+  $('st').textContent = errs.length ? errs.join(' | ') : 'Up to date';
+  await show(cur);
+};
+
+$('cf').onclick = () => {
+  const v = prompt('Cloudflare Worker URL (used for stock, index and gold data):', localStorage.getItem(WK) || 'https://');
+  if (v) localStorage.setItem(WK, v.trim());
+};
+
+$('ex').onclick = async () => {
+  const all = await P((await db).transaction('bars').objectStore('bars').getAll());
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(new Blob([JSON.stringify(all)], {type: 'application/json'}));
+  a.download = 'hourly-archive.json'; a.click();
+};
+$('im').onclick = () => $('fi').click();
+$('fi').onchange = async e => {
+  const f = e.target.files[0]; if (!f) return;
+  const by = {};
+  JSON.parse(await f.text()).forEach(b => (by[b.s] = by[b.s] || []).push(b));
+  for (const s in by) {
+    const bars = by[s].map(({s: _s, ...r}) => r), m = await getMeta(s);
+    const last = bars.reduce((x, b) => Math.max(x, b.t), m ? m.last : 0);
+    await putBars(s, bars, {s, last, sync: m ? m.sync : Date.now()});
+  }
+  await show(cur); $('st').textContent = 'Imported';
+};
+
+(async () => {
+  if (navigator.storage && navigator.storage.persist) navigator.storage.persist();
+  if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});
+  await show(cur);
+  if (!(await getMeta(cur))) $('rf').click();
+})();
+</script>
+</body>
+</html>
