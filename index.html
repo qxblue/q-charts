@@ -818,11 +818,14 @@ function render() {
   c.translate(ox, 0);
   c.save(); c.beginPath(); c.rect(0, 0, pw, fh); c.clip();   // period dividers run through every pane
   c.strokeStyle = 'rgba(132,151,171,.4)'; c.lineWidth = 1; c.setLineDash([3, 4]); c.fillStyle = '#8497ab'; c.font = '11px system-ui';
+  const bx = [];
   for (const b of bounds) {
     const x = chart.timeScale().timeToCoordinate(b.time);
-    if (x == null || x < 0 || x > pw) continue;
+    if (x != null && x >= 0 && x <= pw) bx.push([x, b.label]);
+  }
+  if (bx.length <= pw / 8) for (const [x, label] of bx) {   // zoomed far out they would run together into a grey wash: leave them out
     c.beginPath(); c.moveTo(Math.round(x) + .5, 0); c.lineTo(Math.round(x) + .5, fh); c.stroke();
-    if (b.label) c.fillText(b.label, x + 4, ph - 6);
+    if (label) c.fillText(label, x + 4, ph - 6);
   }
   c.setLineDash([]);
   c.restore();
@@ -1280,6 +1283,15 @@ function marks() {
   document.querySelectorAll('#cts button').forEach(b => b.classList.toggle('on', b.dataset.ct === ct));
   document.querySelectorAll('#dt button[data-tool]').forEach(b => b.classList.toggle('on', b.dataset.tool === tool));
 }
+// Zooming out stops at the chart library's minimum bar spacing (0.5 px per bar by default), too wide for long histories:
+// 15 years of daily bars need ~2,800 px. Allow fitting every bar on screen, up to 10,000 bars: past that, drawing gets slow
+// (measured: 6,000 bars ~30 ms a frame, 15,000 ~400 ms, all 134,000 Bitcoin hours ~3 s). Older hourly bars: scroll left.
+const MAX_VIS = 10000;
+function zoomLimit() {
+  const w = Math.max(200, el.clientWidth - scaleW('right') - scaleW('left'));
+  chart.applyOptions({timeScale: {minBarSpacing: Math.min(0.5, w / Math.min(MAX_VIS, Math.max(1, T.length + 10)))}});
+}
+window.addEventListener('resize', () => { try { zoomLimit(); } catch (e) {} });
 async function show() {
   localStorage.setItem('cur', cur); localStorage.setItem('tf', tf);
   marks();
@@ -1296,6 +1308,7 @@ async function show() {
   candle.setData(useLine ? [] : data);
   line.setData(useLine ? data.map(d => ({time: d.time, value: d.close})) : []);
   T = bars.map(b => b.t); BARS = bars; G = GS[tf]; draft = null; drag = null;
+  zoomLimit();
   barCache.clear(); buildInd(); indData();
   if (!mine().some(d => d.id === sel)) sel = null;
   const kf = KEY[PERIOD[tf]];
@@ -1597,7 +1610,7 @@ function paintTD(c, D, o) {
   if (o.tdst) for (const L of D.tdst) hline(L, L.dir === 'b' ? o.c_ss : o.c_bs, [], L.dir === 'b' ? 'TDST resistance' : 'TDST support');
   if (o.risk) for (const L of D.risk) hline(L, L.dir === 'b' ? o.c_bs : o.c_ss, [5, 4], 'Risk' + (L.cd ? ' (13)' : ' (9)'));
   c.textAlign = 'center';
-  for (let i = i0; i <= i1; i++) {
+  for (let i = i0; i <= i1 && sp >= 1; i++) {   // under 1 px per bar (whole history on screen) the numbers would only pile up
     const b = BARS[i]; if (!b) continue;
     const yH = s.priceToCoordinate(b.h), yL = s.priceToCoordinate(b.l);
     if (yH == null || yL == null) continue;
@@ -2436,12 +2449,29 @@ const gh = (path, opt = {}) => fetch(`https://api.github.com/repos/${localStorag
 const fname = (id, t) => 'data/' + id + (t === '1H' ? '' : '_' + t) + '.json';
 const b64 = s => btoa(unescape(encodeURIComponent(s)));   // UTF-8 safe (text notes)
 const hash = s => { let h = 0; for (let i = 0; i < s.length; i++) h = (h * 31 + s.charCodeAt(i)) | 0; return h; };
-async function ghPut(path, text, msg) {
-  const r0 = await gh(path);
-  let sha;
-  if (r0.ok) sha = (await r0.json()).sha; else if (r0.status !== 404) throw new Error('GitHub ' + r0.status);
-  const put = await gh(path, {method: 'PUT', body: JSON.stringify({message: msg, content: b64(text), ...(sha ? {sha} : {})})});
+async function ghMeta(path) {   // the GitHub copy's {sha, size in bytes}, or null when there is none
+  const r = await gh(path);
+  if (r.status === 404) return null;
+  if (!r.ok) throw new Error('GitHub ' + r.status);
+  const j = await r.json();
+  return {sha: j.sha, size: j.size};
+}
+async function ghPut(path, text, msg, meta) {   // meta: the copy's ghMeta() when the caller already has it
+  if (meta === undefined) meta = await ghMeta(path);
+  const put = await gh(path, {method: 'PUT', body: JSON.stringify({message: msg, content: b64(text), ...(meta ? {sha: meta.sha} : {})})});
   if (!put.ok) throw new Error('GitHub ' + put.status);
+}
+// Add the bars of a GitHub price file that this device doesn't have. Stored bars are never replaced. Returns how many were added.
+async function mergeGitHub(k, path) {
+  const r = await gh(path, {headers: {Accept: 'application/vnd.github.raw+json'}});
+  if (r.status === 404) return 0;
+  if (!r.ok) throw new Error('GitHub ' + r.status);
+  const bars = await r.json();
+  if (!Array.isArray(bars) || !bars.length) return 0;
+  const m = await getMeta(k), add = await onlyNew(k, bars);
+  const last = bars.reduce((x, b) => Math.max(x, b.t), m ? m.last : 0);
+  if (add.length || !m) await putBars(k, add, {...(m || {}), s: k, last, sync: m ? m.sync : Date.now()});
+  return add.length;
 }
 async function backupDrawings() {
   const s = JSON.stringify({drawings: DR, order}), sg = s.length + ':' + hash(s);
@@ -2593,9 +2623,13 @@ async function backupAnalysis(force) {
   const today = new Date().toISOString().slice(0, 10);
   if (!force && localStorage.getItem('anaBkDay') === today) return 0;
   anaBusy = true;
-  let up = 0;
+  let up = 0, held = 0;
   try {
     for (const s of ordered()) for (const tf of TFS) {
+      // Until the price backup has run on this device (it adds the history GitHub has), its files could be cut short and
+      // would replace complete ones: seen with a device holding only the default 5 years.
+      const base = key(s.id, INTRA.includes(tf) ? '1H' : '1D');
+      if (!localStorage.getItem('bm_' + base)) { if ((await getMeta(base))?.last) held++; continue; }
       const parts = await analysisFiles(s.id, tf);
       if (!parts) continue;
       for (const [p, lines] of parts) {
@@ -2610,24 +2644,45 @@ async function backupAnalysis(force) {
     }
     const rs = String(hash(ANA_README));
     if (localStorage.getItem('bka_readme') !== rs) { await ghPutKnown('data/analysis/README.md', ANA_README, 'indicator data: column guide'); localStorage.setItem('bka_readme', rs); }
-    localStorage.setItem('anaBkDay', today);
+    if (!held) localStorage.setItem('anaBkDay', today);
   } finally { anaBusy = false; }
-  say(up ? 'Indicator data backed up: ' + up + ' file' + (up > 1 ? 's' : '') + ' updated' : 'Indicator data backup is up to date');
+  say((up ? 'Indicator data backed up: ' + up + ' file' + (up > 1 ? 's' : '') + ' updated' : 'Indicator data backup is up to date') +
+    (held ? ' (' + held + ' series wait for a Refresh, which first adds the full history from the GitHub backup)' : ''));
   return up;
 }
 
+// Price files. Every device writes the same files, so before a device overwrites one it first adds the bars that the GitHub
+// copy has and it lacks: the first time on this device (bm_ flag), and whenever the copy is larger than what it would upload
+// (another device has more history). A device that only has the default download (5 years daily, 120 days hourly) gets the
+// full history this way, and can no longer shrink the backup.
+const barSig = b => b.length + ':' + b[b.length - 1].t + ':' + b[b.length - 1].c;
 async function backup() {
+  const grown = new Set();
   for (const s of SYMS) for (const t of Object.keys(BASES)) {
-    const bars = await getBars(key(s.id, t));
+    const k = key(s.id, t), path = fname(s.id, t), bk = 'bk_' + k, bm = 'bm_' + k;
+    let bars = await getBars(k);
     if (!bars.length) continue;
-    const l = bars[bars.length - 1], sg = bars.length + ':' + l.t + ':' + l.c, bk = 'bk_' + key(s.id, t);
-    if (localStorage.getItem(bk) === sg) continue;
-    $('st').textContent = 'Backing up ' + s.id + ' ' + t + '...';
-    await ghPut(fname(s.id, t), JSON.stringify(bars), 'backup ' + s.id + ' ' + t);
-    localStorage.setItem(bk, sg);
+    if (localStorage.getItem(bm) && localStorage.getItem(bk) === barSig(bars)) continue;
+    say('Backing up ' + s.id + ' ' + t + '...');
+    const meta = await ghMeta(path);
+    let text = JSON.stringify(bars);
+    if (meta && (!localStorage.getItem(bm) || meta.size > text.length)) {
+      say('Adding ' + s.id + ' ' + t + ' history from the GitHub backup...');
+      if (await mergeGitHub(k, path)) { grown.add(s.id); bars = await getBars(k); text = JSON.stringify(bars); }
+    }
+    localStorage.setItem(bm, '1');
+    if (meta && meta.size === text.length && localStorage.getItem(bk) === barSig(bars)) continue;   // GitHub already has exactly this
+    await ghPut(path, text, 'backup ' + s.id + ' ' + t, meta);
+    localStorage.setItem(bk, barSig(bars));
   }
+  for (const id of grown) {   // history added from GitHub: rebuild the other timeframes and all indicator values
+    say('Calculating indicators: ' + id + '...');
+    await deriveAll(id); await computeAnalysis(id, false);
+  }
+  if (grown.size) localStorage.removeItem('anaBkDay');   // so today's indicator backup uploads the now complete files
   await backupDrawings();
   await pushSettings();
+  return [...grown];
 }
 async function restore() {
   $('st').textContent = 'Restoring settings...';
@@ -2642,14 +2697,8 @@ async function restore() {
   for (const s of SYMS) {
     for (const t of Object.keys(BASES)) {
       $('st').textContent = 'Restoring ' + s.id + ' ' + t + '...';
-      const r = await gh(fname(s.id, t), {headers: {Accept: 'application/vnd.github.raw+json'}});
-      if (r.status === 404) continue;
-      if (!r.ok) throw new Error('GitHub ' + r.status);
-      const bars = await r.json();
-      if (!bars.length) continue;
-      const k = key(s.id, t), m = await getMeta(k);
-      const last = bars.reduce((x, b) => Math.max(x, b.t), m ? m.last : 0);
-      await putBars(k, await onlyNew(k, bars), {...(m || {}), s: k, last, sync: m ? m.sync : Date.now()});   // adds missing bars only: never overwrites what is stored
+      await mergeGitHub(key(s.id, t), fname(s.id, t));   // adds missing bars only: never overwrites what is stored
+      localStorage.setItem('bm_' + key(s.id, t), '1');
     }
     await deriveAll(s.id);
     $('st').textContent = 'Calculating indicators: ' + s.id + '...'; await computeAnalysis(s.id, false);
