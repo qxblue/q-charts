@@ -542,6 +542,7 @@ function openChartSet() {
   });
 }
 let maxPane = null, maxSaved = null;   // full-window pane (index) and the proportions to go back to
+const endMaximizeLook = () => chart.applyOptions({layout: {panes: {separatorColor: '#23272d', separatorHoverColor: 'rgba(255,180,0,.25)', enableResize: true}}});
 
 // Overlay canvas: period dividers + drawings
 const cv = document.createElement('canvas');
@@ -825,6 +826,7 @@ function render() {
   }
   c.setLineDash([]);
   c.restore();
+  if (ph < 30) return;   // price pane shrunk (another pane is full window): nothing of it should show
   c.save(); c.beginPath(); c.rect(0, 0, pw, ph); c.clip();     // drawings stay in the price pane
   const kc = INS.kc;
   try { if (RT.kc && IDATA.kc && kc.fill !== false && !kc.hide) fillBand(c, IDATA.kc.up, IDATA.kc.lo, kc.c_fill); } catch (e) { reportErr(e); }
@@ -1745,6 +1747,7 @@ function savePaneH() {
 }
 window.addEventListener('pointerup', () => setTimeout(savePaneH, 50));   // after dragging a pane separator
 function sizePanes() {
+  if (maxPane != null) return;   // full window: sizing waits until the layout is restored (needSize stays set)
   const panes = chart.panes(), n = panes.length - 1;
   if (!n) { needSize = false; return; }
   const H = plotH();
@@ -1786,7 +1789,7 @@ function buildInd() {
   normPanes();
   const groups = panesOrder(), overlays = IKEYS.filter(k => ITYPES[k].overlay && active(k));
   const sg = JSON.stringify([overlays, groups]);
-  if (sg === structSig) { for (const k in RT) syncSeries(k); buildLegends(); dirty = true; return; }   // same layout: update in place
+  if (sg === structSig) { for (const k in RT) syncSeries(k); applyMaximize(); buildLegends(); dirty = true; return; }   // same layout: update in place
   if (paneKeys.length) savePaneH();
   for (const k in RT) for (const id in RT[k].s) chart.removeSeries(RT[k].s[id]);
   RT = {}; IDATA = {};
@@ -1802,7 +1805,8 @@ function buildInd() {
   groups.forEach((g, i) => (g.length > 1 ? ['right', 'left'] : ['right']).forEach(sd => {
     try { chart.priceScale(sd, i + 1).applyOptions({scaleMargins: {top: 0.1, bottom: 0.1}, borderColor: '#23272d'}); } catch (e) {}
   }));
-  sizePanes(); buildLegends(); dirty = true;
+  candle.applyOptions({visible: ct !== 'line'}); line.applyOptions({visible: ct === 'line'});   // a new layout ends full window
+  sizePanes(); endMaximizeLook(); buildLegends(); dirty = true;
 }
 const tmOf = b => INTRA.includes(tf) ? b.t - TZ : b.t;
 function putData(s, arr, cols) {   // cols: optional per-bar colours (histograms)
@@ -1977,11 +1981,25 @@ function togglePane(i) {
   if (maxPane == null) {
     maxSaved = p.map(x => x.getStretchFactor()); maxPane = i;
     p.forEach((x, j) => x.setStretchFactor(j === i ? 1 : 0.0001));
+    applyMaximize();
   } else {
     const back = maxSaved; maxPane = null; maxSaved = null;
-    if (back && back.length === p.length) p.forEach((x, j) => x.setStretchFactor(back[j])); else sizePanes();
+    if (back && back.length === p.length && !needSize) p.forEach((x, j) => x.setStretchFactor(back[j])); else sizePanes();
+    endMaximize();
   }
   dirty = true;
+}
+// The other panes keep a 2-pixel sliver; hide their lines, price labels and the pane dividers so nothing shows there
+const paneSeries = j => [...(j === 0 ? [candle, line] : []), ...Object.values(RT).filter(r => r.pane === j).flatMap(r => Object.values(r.s))];
+function applyMaximize() {
+  if (maxPane == null) return;
+  chart.panes().forEach((_, j) => { if (j !== maxPane) paneSeries(j).forEach(x => x.applyOptions({visible: false})); });
+  chart.applyOptions({layout: {panes: {separatorColor: 'transparent', separatorHoverColor: 'transparent', enableResize: false}}});
+}
+function endMaximize() {   // back to each line's own visibility (lines you hid yourself stay hidden)
+  candle.applyOptions({visible: ct !== 'line'}); line.applyOptions({visible: ct === 'line'});
+  for (const k in RT) syncSeries(k);
+  chart.applyOptions({layout: {panes: {separatorColor: '#23272d', separatorHoverColor: 'rgba(255,180,0,.25)', enableResize: true}}});
 }
 function placePaneBtns() {   // full-window icon at the top right of each indicator pane
   const R = paneRects(), r0 = el.getBoundingClientRect(), right = window.innerWidth - r0.right + scaleW('right') + 6;
