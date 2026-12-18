@@ -29,11 +29,16 @@ small,p,#cursor{color:#99a5b4;font-size:13px}
 output{grid-column:1/-1;margin:0}
 input{width:100%;font-size:13px;padding:6px}
 }
+.dates{display:flex;gap:8px;flex:0 0 320px;min-width:0}
+.dates > div{display:grid;gap:4px;flex:1;min-width:0;color:#aab5c2;font-size:13px}
+.dates select,.dates input{width:100%;font-weight:400;color:#e3e8ef;padding:6px}
+@media(max-width:780px){.dates{grid-column:1/-1}.dates select{grid-column:auto}}
 </style>
 <a href="index.html">← Charts</a>
 <h1>Compare assets</h1>
 <nav id="presets">
 <button>Bitcoin cycles</button><button>BTC vs S&amp;P 500</button><button>BTC vs gold</button><button>All three</button>
+<button>BTC bottom → top</button><button>BTC top → bottom</button>
 </nav>
 <section>
 <header><strong>Return since start</strong>
@@ -44,10 +49,11 @@ input{width:100%;font-size:13px;padding:6px}
 <div id="error" role="status"></div>
 </section>
 <nav id="ranges">Set all periods <button>1M</button><button>6M</button><button>1Y</button><button>4Y</button><button>Since 2024 halving</button></nav>
-<p>Choose an asset, start date and end date for each line.</p>
+<p>Choose start and end dates independently. BTC dates work for any asset.</p>
 <div id="rows"></div>
 <button id="add">+ Add asset or period</button>
 <p>Each line starts at 0% on its first available trading day. Period progress stretches each line to the same width. Bitcoin cycles run from halving day to the day before the next halving, or today for the current cycle.</p>
+<p>BTC tops and bottoms use Bitstamp intraday highs and lows (UTC). Returns use daily closes. The latest decline runs through today because the next bottom is unconfirmed.</p>
 <small>Daily USD prices from Bitstamp and Yahoo Finance. Today’s prices may change. Indices and gold futures use the Worker URL in <a href="index.html">Charts → Setup</a>.</small>
 <script src="compare.js"></script>
 </html>

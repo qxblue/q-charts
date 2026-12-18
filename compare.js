@@ -41,17 +41,45 @@ async function prices(code,start,end){
   return rows.map(([d,p])=>({d,y:100*(p/rows[0][1]-1)}));
 }
 
+// Alternating Bitstamp BTC/USD intraday extremes, in UTC.
+const turns = ['2013-11-30','2015-01-14','2017-12-17','2018-12-15',
+               '2021-11-10','2022-11-21','2025-10-06'].filter(d=>d<=iso(today));
+
+function dateField(container,title,value){
+  const label=document.createElement('div');
+  label.textContent=title;
+  const input=document.createElement('input');
+  input.type='date';
+  input.max=iso(today);
+  input.value=iso(value);
+  input.setAttribute('aria-label',title+' date');
+  const menu=document.createElement('select');
+  menu.setAttribute('aria-label',title+' BTC date');
+  menu.add(new Option('BTC dates…',''));
+  menu.add(new Option('Today',iso(today)));
+  for(const [i,name] of ['Top','Bottom'].entries()){
+    const group=document.createElement('optgroup');
+    group.label='BTC '+name.toLowerCase()+'s';
+    for(const d of turns.filter((_,j)=>j%2===i).reverse()){
+      group.append(new Option(name+' · '+d,d));
+    }
+    menu.append(group);
+  }
+  menu.onchange=()=>{if(menu.value)input.value=menu.value};
+  label.append(input,menu);
+  container.append(label);
+}
+
 function add(code,start,end){
   const row=document.createElement('div');
   row.className='row';
   row.style.setProperty('--color',colors.find(c=>![...$('rows').children].some(r=>r.style.getPropertyValue('--color')===c)));
-  row.innerHTML='<select aria-label="Asset"></select><input type="date" aria-label="Start date"><input type="date" aria-label="End date"><output></output><button aria-label="Remove line">×</button>';
-  const [select,a,b,out,remove]=row.children;
+  row.innerHTML='<select aria-label="Asset"></select><div class="dates"></div><output></output><button aria-label="Remove line">×</button>';
+  const [select,dates,out,remove]=row.children;
   for(const [key,name] of Object.entries(assets)) select.add(new Option(name,key));
   select.value=code;
-  a.max=b.max=iso(today);
-  a.value=iso(start);
-  b.value=iso(end);
+  dateField(dates,'Start',start);
+  dateField(dates,'End',end);
   remove.onclick=()=>{row.remove();custom()};
   $('rows').append(row);
 }
@@ -65,7 +93,13 @@ function refresh(){
   $('error').textContent='';
   draw();
   rows.forEach(async row=>{
-    const [select,a,b,out,remove]=row.children;
+    const [select,dates,out,remove]=row.children;
+    const [a,b]=dates.querySelectorAll('input');
+    for(const input of [a,b]){
+      const menu=input.nextElementSibling;
+      menu.value=input.value;
+      if(menu.selectedIndex<0)menu.selectedIndex=0;
+    }
     remove.disabled=rows.length===1;
     const start=a.valueAsNumber/day,end=b.valueAsNumber/day,code=select.value;
     out.value='Loading…';
@@ -137,14 +171,23 @@ function draw(pointer){
 
 function preset(i){
   $('rows').replaceChildren();
-  $('axis').selectedIndex=i?1:0;
-  add('btcusd',halving,today);
-  if(!i){
-    add('btcusd',Date.parse('2020-05-11')/day,halving-1);
-    add('btcusd',Date.parse('2016-07-09')/day,Date.parse('2020-05-10')/day);
+  $('axis').selectedIndex=i && i<4?1:0;
+  if(i>=4){
+    const fromBottom=i===4;
+    for(let j=turns.length-1;j>=0;j--){
+      if(Boolean(j%2)!==fromBottom)continue;
+      const end=turns[j+1] || iso(today);
+      if(turns[j]<end)add('btcusd',Date.parse(turns[j])/day,Date.parse(end)/day);
+    }
+  }else{
+    add('btcusd',halving,today);
+    if(!i){
+      add('btcusd',Date.parse('2020-05-11')/day,halving-1);
+      add('btcusd',Date.parse('2016-07-09')/day,Date.parse('2020-05-10')/day);
+    }
+    if(i&1)add('^GSPC',halving,today);
+    if(i&2)add('GC=F',halving,today);
   }
-  if(i&1)add('^GSPC',halving,today);
-  if(i&2)add('GC=F',halving,today);
   [...$('presets').children].forEach((b,j)=>b.setAttribute('aria-pressed',j===i));
   refresh();
 }
@@ -159,13 +202,14 @@ function custom(){
   date.setUTCMonth(month,1);
   date.setUTCDate(Math.min(new Date(today*day).getUTCDate(),new Date(Date.UTC(date.getUTCFullYear(),date.getUTCMonth()+1,0)).getUTCDate()));
   for(const row of $('rows').children){
-    row.children[1].value=iso(i===4?halving:date/day);
-    row.children[2].value=iso(today);
+    const [a,b]=row.querySelectorAll('input');
+    a.value=iso(i===4?halving:date/day);
+    b.value=iso(today);
   }
   custom();
 });
 $('add').onclick=()=>{
-  const [,a,b]=$('rows').firstElementChild.children;
+  const [a,b]=$('rows').firstElementChild.querySelectorAll('input');
   add('btcusd',a.valueAsNumber/day||halving,b.valueAsNumber/day||today);
   custom();
 };
