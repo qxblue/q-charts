@@ -238,8 +238,14 @@ const SYMS = [
   {id:'BTC', name:'Bitcoin',            src:'c', code:'BTC-USD'},
   {id:'ETH', name:'Ethereum',           src:'c', code:'ETH-USD'},
   {id:'SOL', name:'Solana',             src:'c', code:'SOL-USD'},
+  {id:'NVDA', name:'NVIDIA', src:'y', code:'NVDA'},
+  {id:'ANT', name:'Anthropic', src:'y', code:'ANT'},
+  {id:'SPCX', name:'SpaceX', src:'y', code:'SPCX'},
+  {id:'TSLA', name:'Tesla', src:'y', code:'TSLA'},
+  {id:'MSFT', name:'Microsoft', src:'y', code:'MSFT'},
+  {id:'AAPL', name:'Apple', src:'y', code:'AAPL'},
 ];
-const LBL = {NDX:'Nasdaq 100', SPX:'S&amp;P 500', SOX:'Semis (SOX)', DXY:'DXY', XAU:'Gold', BTC:'Bitcoin', ETH:'Ethereum', SOL:'Solana'};   // used via innerHTML
+const LBL = {NDX:'Nasdaq 100', SPX:'S&amp;P 500', SOX:'Semis (SOX)', DXY:'DXY', XAU:'Gold', BTC:'Bitcoin', ETH:'Ethereum', SOL:'Solana', NVDA:'NVIDIA', ANT:'Anthropic', SPCX:'SpaceX', TSLA:'Tesla', MSFT:'Microsoft', AAPL:'Apple'};   // used via innerHTML
 const TFS = ['1H', '4H', '12H', '1D', '3D', '1W', '1M'];
 const INTRA = ['1H', '4H', '12H'];
 const GS = {'1H': 3600, '4H': 14400, '12H': 43200, '1D': 86400, '3D': 259200, '1W': 604800, '1M': 2629800};   // nominal bar length
@@ -2184,7 +2190,7 @@ const ymd = t => new Date(t * 1000).toISOString().slice(0, 10);
 async function fullImport() {
   if (busy) return;
   if (!confirm('Download all available history for every symbol and calculate all indicators?\n\n' +
-    'Bitcoin goes back to 2011 (Bitstamp), Solana to 2020 (Binance), other crypto to its Coinbase listing; indices use all of Yahoo. ' +
+    'Bitcoin goes back to 2011 (Bitstamp), Solana to 2020 (Binance), other crypto to its Coinbase listing; stocks and indices use all available Yahoo history. ' +
     'The first run takes several minutes; later runs only add what is missing. Keep this page open until it says Done.')) return;
   busy = true; $('rf').disabled = $('fh').disabled = true;
   const errs = [], t0 = Date.now();
@@ -2800,7 +2806,7 @@ $('xa').onclick = () => exportCSV().catch(e => say('Export failed: ' + e.message
 [['all', 'All symbols'], ...SYMS.map(s => [s.id, s.name])].forEach(([v, t]) => $('xs').add(new Option(t, v)));
 [['all', 'All timeframes'], ...TFS.map(t => [t, t])].forEach(([v, t]) => $('xt').add(new Option(t, v)));
 $('cf').onclick = () => {
-  const v = prompt('Cloudflare Worker URL (used for index, DXY and gold data):', localStorage.getItem(WK) || 'https://');
+  const v = prompt('Cloudflare Worker URL (used for stocks, indices, DXY and gold data):', localStorage.getItem(WK) || 'https://');
   if (v) setSetting(WK, v.trim());
 };
 $('ex').onclick = async () => {

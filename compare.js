@@ -3,11 +3,15 @@ const day = 86400000;
 const iso = n => new Date(n*day).toISOString().slice(0,10);
 const today = Math.floor(Date.now()/day);
 const halving = Date.parse('2024-04-20')/day;
+const stocks = {
+  NVDA:'NVIDIA', ANT:'Anthropic', SPCX:'SpaceX', TSLA:'Tesla', MSFT:'Microsoft', AAPL:'Apple'
+};
 const assets = {
+  ...stocks,
   btcusd:'Bitcoin', '^GSPC':'S&P 500', 'GC=F':'Gold futures', ethusd:'Ethereum',
   solusd:'Solana', '^NDX':'Nasdaq 100', '^SOX':'Philadelphia Semis', 'DX-Y.NYB':'US Dollar Index'
 };
-const colors = ['#ffb400','#50c4ff','#42dfad','#cd95ff','#ff8089'];
+const colors = ['#ffb400','#50c4ff','#42dfad','#cd95ff','#ff8089','#e4ecff'];
 const canvas = document.querySelector('canvas');
 const ctx = canvas.getContext('2d');
 const cache = new Map();
@@ -76,7 +80,7 @@ function add(code,start,end){
   row.style.setProperty('--color',colors.find(c=>![...$('rows').children].some(r=>r.style.getPropertyValue('--color')===c)));
   row.innerHTML='<select aria-label="Asset"></select><div class="dates"></div><output></output><button aria-label="Remove line">×</button>';
   const [select,dates,out,remove]=row.children;
-  for(const [key,name] of Object.entries(assets)) select.add(new Option(name,key));
+  for(const [key,name] of Object.entries(assets)) select.add(new Option(key in stocks ? name+' ('+key+')' : name,key));
   select.value=code;
   dateField(dates,'Start',start);
   dateField(dates,'End',end);
@@ -264,7 +268,11 @@ function preset(i){
   $('rows').replaceChildren();
   $('scale').selectedIndex=i===0||i===4?1:0;
   $('axis').selectedIndex=i && i<4?1:0;
-  if(i>=4){
+  if(i===6){
+    $('axis').selectedIndex=1;
+    const commonStart=Date.parse('2026-11-19')/day; // Anthropic's first trading day
+    for(const code of Object.keys(stocks))add(code,commonStart,today);
+  }else if(i>=4){
     const fromBottom=i===4;
     for(let j=turns.length-1;j>=0;j--){
       if(Boolean(j%2)!==fromBottom)continue;
