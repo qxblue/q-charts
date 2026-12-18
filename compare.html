@@ -33,9 +33,43 @@ input{width:100%;font-size:13px;padding:6px}
 .dates > div{display:grid;gap:4px;flex:1;min-width:0;color:#aab5c2;font-size:13px}
 .dates select,.dates input{width:100%;font-weight:400;color:#e3e8ef;padding:6px}
 @media(max-width:780px){.dates{grid-column:1/-1}.dates select{grid-column:auto}}
+
+#summary:not([hidden]),#legend{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:8px;margin:12px 0}
+#summary>div,#legend button{background:#10141a;border:1px solid #252c35;border-radius:9px;padding:10px 14px;color:#b3c0cf;font-size:13px;text-align:left;font-weight:500}
+#summary b,#legend b{display:block;color:var(--color,#f3f6fb);font-size:21px;font-variant-numeric:tabular-nums}
+#legend button{border-left:3px solid var(--color)}
+#legend button:hover{background:#192029}
+#legend button[aria-pressed=false]{opacity:.55}
+#legend small{font-size:12px}
+#cursor,section label{color:#acbaca;font-size:12px}
+section label{display:block;margin-top:8px}
+input[type=checkbox]{accent-color:#ffb400;width:auto;vertical-align:middle}
+summary{cursor:pointer;font-weight:600;margin:12px 0}
+@media(max-width:600px){
+body{padding:12px 3%}
+section{padding:10px}
+#summary:not([hidden]),#legend,#presets{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px}
+#summary>div,#legend button{padding:7px;font-size:12px}
+#summary b,#legend b{font-size:17px}
+#legend small,small{font-size:11px}
+header strong{width:100%}
+canvas{height:320px}
+#legend:has(button:nth-child(3):last-child){grid-template-columns:repeat(3,minmax(0,1fr))}
+#legend button{overflow-wrap:anywhere}
+#legend small{display:block}
+#legend button{display:flex;flex-direction:column;justify-content:space-between;padding:6px 4px}
+#legend b{font-size:clamp(11px,3.55vw,17px);white-space:nowrap;letter-spacing:-.03em}
+select,button{font-size:12px}
+}
 </style>
 <a href="index.html">← Charts</a>
 <h1>Compare assets</h1>
+<div id="summary" hidden>
+<div style="--color:#ffb400">Bitcoin · USD<b id="spot"></b><small id="asof"></small></div>
+<div>Since halving<b id="since"></b><small>20 Apr 2024</small></div>
+<div>Since cycle high<b id="elapsed"></b><small>6 Oct 2025</small></div>
+<div>BTC return<b id="change"></b><small>From 6 Oct 2025 close</small></div>
+</div>
 <nav id="presets">
 <button>Bitcoin cycles</button><button>BTC vs S&amp;P 500</button><button>BTC vs gold</button><button>All three</button>
 <button>BTC bottom → top</button><button>BTC top → bottom</button>
@@ -43,16 +77,21 @@ input{width:100%;font-size:13px;padding:6px}
 <section>
 <header><strong>Return since start</strong>
 <select id="axis" aria-label="Time scale"><option>Days since start</option><option>Calendar dates</option><option>Period progress (%)</option></select>
+<select id="scale" aria-label="Price scale"><option>Linear</option><option>Log scale</option></select>
 </header>
+<div id="legend"></div>
 <canvas aria-label="Percentage returns for selected assets"></canvas>
 <div id="cursor"></div>
+<label><input id="marks" type="checkbox" checked> BTC events　■ Halving　▲ Top　▼ Bottom</label>
 <div id="error" role="status"></div>
 </section>
+<details open><summary>Customize assets &amp; dates</summary>
 <nav id="ranges">Set all periods <button>1M</button><button>6M</button><button>1Y</button><button>4Y</button><button>Since 2024 halving</button></nav>
 <p>Choose start and end dates independently. BTC dates work for any asset.</p>
 <div id="rows"></div>
 <button id="add">+ Add asset or period</button>
-<p>Each line starts at 0% on its first available trading day. Period progress stretches each line to the same width. Bitcoin cycles run from halving day to the day before the next halving, or today for the current cycle.</p>
+</details>
+<p>Log scale gives equal space to equal price multiples. Each line starts at 0% on its first available trading day. Period progress stretches each line to the same width. Bitcoin cycles run from halving day to the day before the next halving, or today for the current cycle.</p>
 <p>BTC tops and bottoms use Bitstamp intraday highs and lows (UTC). Returns use daily closes. The latest decline runs through today because the next bottom is unconfirmed.</p>
 <small>Daily USD prices from Bitstamp and Yahoo Finance. Today’s prices may change. Indices and gold futures use the Worker URL in <a href="index.html">Charts → Setup</a>.</small>
 <script src="compare.js"></script>

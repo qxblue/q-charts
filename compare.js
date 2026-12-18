@@ -38,7 +38,7 @@ async function prices(code,start,end){
   }
   const rows=[...points].filter(([d,p])=>d>=start && d<=end && p>0).sort((a,b)=>a[0]-b[0]);
   if(rows.length<2) throw Error('Choose a range with at least two trading days.');
-  return rows.map(([d,p])=>({d,y:100*(p/rows[0][1]-1)}));
+  return rows.map(([d,p])=>({d,price:p,y:100*(p/rows[0][1]-1)}));
 }
 
 // Alternating Bitstamp BTC/USD intraday extremes, in UTC.
@@ -90,9 +90,10 @@ function refresh(){
   const rows=[...$('rows').children];
   $('add').disabled=rows.length>=colors.length;
   series=[];
+  $('legend').replaceChildren();
   $('error').textContent='';
   draw();
-  rows.forEach(async row=>{
+  rows.forEach(async (row,index)=>{
     const [select,dates,out,remove]=row.children;
     const [a,b]=dates.querySelectorAll('input');
     for(const input of [a,b]){
@@ -109,7 +110,9 @@ function refresh(){
       if(!cache.has(key)) cache.set(key,prices(code,start,end).catch(e=>{cache.delete(key);throw e}));
       const data=await cache.get(key);
       if(version!==generation)return;
-      series.push({data,out,color:row.style.getPropertyValue('--color')});
+      out.value=iso(data[0].d)+' → '+iso(data.at(-1).d)+'   '+pct(data.at(-1).y);
+      series.push({data,index,code,color:row.style.getPropertyValue('--color')});
+      buildLegend();
       draw();
     }catch(e){
       if(version!==generation)return;
@@ -119,14 +122,41 @@ function refresh(){
   });
 }
 
+const pct=v=>v.toLocaleString('en-US',{signDisplay:'exceptZero',maximumFractionDigits:2})+'%';
+const dateLabel=d=>new Date(d*day).toLocaleDateString('en-GB',{day:'numeric',month:'short',year:'numeric',timeZone:'UTC'});
+const events=new Map(turns.map((t,i)=>[Date.parse(t)/day,i%2?'Bottom':'Top']));
+for(const t of ['2012-11-28','2016-07-09','2020-05-11','2024-04-20'])events.set(Date.parse(t)/day,'Halving');
+
+function buildLegend(){
+  $('legend').replaceChildren();
+  series.sort((a,b)=>a.index-b.index);
+  for(const s of series){
+    const button=document.createElement('button');
+    button.style.setProperty('--color',s.color);
+    button.innerHTML='<span></span><b></b><small></small>';
+    const start=s.data[0].d;
+    button.firstChild.textContent=(s.code==='btcusd'?'BTC':assets[s.code])+' · '+(events.get(start)||'Start')+' '+iso(start).slice(0,4);
+    button.onclick=()=>{
+      if(!s.hidden && series.filter(l=>!l.hidden).length===1)return;
+      s.hidden=!s.hidden;
+      draw();
+    };
+    s.button=button;
+    $('legend').append(button);
+  }
+}
+
 function draw(pointer){
   const w=canvas.clientWidth,h=canvas.clientHeight,r=devicePixelRatio;
   canvas.width=w*r;canvas.height=h*r;ctx.scale(r,r);
+  const visible=series.filter(s=>!s.hidden);
   $('cursor').textContent='';
-  if(!series.length)return;
+  if(!visible.length)return;
   const mode=$('axis').selectedIndex;
+  const log=$('scale').selectedIndex===1;
+  const transform=v=>log?Math.log10(1+v/100):v;
   let left=Infinity,right=-Infinity,low=0,high=0;
-  for(const {data} of series){
+  for(const {data} of visible){
     const first=data[0].d,last=data.at(-1).d;
     for(const p of data){
       p.x=mode===1?p.d:mode===2?100*(p.d-first)/(last-first):p.d-first;
@@ -134,43 +164,105 @@ function draw(pointer){
       low=Math.min(low,p.y);high=Math.max(high,p.y);
     }
   }
-  const step=Math.max(.01,(high-low)/5);
-  low=Math.floor(low/step)*step; high=Math.max(low+step,Math.ceil(high/step)*step);
-  const x=v=>56+(w-92)*(v-left)/(right-left);
-  const y=v=>20+(h-60)*(high-v)/(high-low);
+  const raw=(high-low||1)/6;
+  const power=10**Math.floor(Math.log10(raw));
+  const step=[1,2,2.5,5,10].find(n=>n*power>=raw)*power;
+  const levels=[];
+  if(log && high-low>=80){
+    for(let i=-5;i<=8;i++){
+      for(const m of [1,1.5,2,3,5,7]){
+        const v=100*(m*10**i-1);
+        if(v>=low && v<=high)levels.push(v);
+      }
+    }
+  }else{
+    for(let i=Math.floor(low/step);i<=Math.ceil(high/step);i++)levels.push(i*step);
+  }
+  const min=transform(Math.min(low,levels[0]??0)),max=transform(Math.max(high,levels.at(-1)??0));
+  const x=v=>60+(w-98)*(v-left)/(right-left);
+  const y=v=>32+(h-78)*(max-transform(v))/(max-min||1);
   const label=v=>mode===1?iso(Math.round(v)):mode===2?Math.round(v)+'%':'Day '+Math.round(v);
-  ctx.font='11px system-ui';ctx.textAlign='right';ctx.fillStyle='#98a6b6';
-  for(let i=0;i<=Math.round((high-low)/step);i++){
-    const v=low+i*step;
-    ctx.fillText(+v.toFixed(step<1?2:1)+'%',50,y(v)+4);
-    ctx.fillStyle=Math.abs(v)<.00001?'#586373':'#20262e';
-    ctx.fillRect(56,y(v),w-92,1);ctx.fillStyle='#98a6b6';
+  ctx.font='12px system-ui';ctx.textAlign='right';
+  let prev=Infinity;
+  for(const v of levels){
+    if(v && (prev-y(v)<23 || Math.abs(y(v)-y(0))<23))continue;
+    prev=y(v);
+    ctx.fillStyle='#a5b2c2';
+    ctx.fillText(+v.toPrecision(4)+'%',54,y(v)+4);
+    ctx.fillStyle=v===0?'#586373':'#222933';
+    ctx.fillRect(60,y(v),w-98,1);
   }
   ctx.textAlign='center';
-  const ticks=Math.min(Math.max(1,Math.floor((w-92)/95)),right-left);
+  const ticks=Math.min(Math.max(1,Math.floor((w-98)/95)),right-left);
   for(let i=0;i<=ticks;i++){
     const v=left+i*(right-left)/ticks;
-    ctx.fillText(label(v),x(v),h-13);
+    ctx.fillStyle='#192029';ctx.fillRect(x(v),32,1,h-78);
+    ctx.fillStyle='#a5b2c2';ctx.fillText(label(v),x(v),h-15);
   }
-  const position=left+(pointer-56)*(right-left)/(w-92);
-  const target=pointer==null?null:mode===2?position:Math.round(position);
-  const hover=target!==null && target>=left && target<=right;
-  $('cursor').textContent=hover?label(target):'Move across the chart to inspect returns.';
-  if(hover)ctx.fillRect(x(target),20,1,h-60);
-  for(const {data,out,color} of series){
-    ctx.strokeStyle=ctx.fillStyle=color;ctx.lineWidth=2;
+  const position=left+(pointer-60)*(right-left)/(w-98);
+  const hover=pointer!=null && position>=left && position<=right;
+  const target=mode===2?position:Math.round(position);
+  const current=visible.find(s=>s.data.at(-1).d===today);
+  const guide=hover?target:current?.data.at(-1).x;
+  if(guide!=null){
+    const gx=x(guide);
+    ctx.fillStyle=hover?'#e4edf7':current.color;
+    for(let i=26;i<h-46;i+=7)ctx.fillRect(gx,i,1,4);
+    ctx.fillText((hover?'':'Today · ')+label(guide),Math.min(w-60,Math.max(65,gx)),16);
+  }
+  $('cursor').textContent=hover?label(target)+' · Values at or before the cursor':'Move or tap to inspect returns. Select a line in the legend to hide it.';
+  for(const s of [...series].reverse()){
+    const {button,color,data}=s;
+    button.setAttribute('aria-pressed',!s.hidden);
+    const p=hover&&!s.hidden?data.findLast(p=>p.x<=target+1e-6):data.at(-1);
+    const valid=p && (!hover || target<=data.at(-1).x+1e-6);
+    button.children[1].textContent=s.hidden?'Hidden':valid?pct(p.y):'—';
+    button.lastChild.textContent=s.hidden?'Tap to show':valid?dateLabel(p.d)+' · '+(p.d-data[0].d)+'d':'Outside period';
+    if(s.hidden)continue;
+    ctx.strokeStyle=ctx.fillStyle=color;
+    ctx.lineWidth=s===current?2.6:1.6;
+    ctx.lineJoin='round';
     ctx.beginPath();
-    for(const p of data)ctx.lineTo(x(p.x),y(p.y));
+    for(const point of data)ctx.lineTo(x(point.x),y(point.y));
     ctx.stroke();
-    const p=hover?data.findLast(p=>p.x<=target+.000001):data.at(-1);
-    if(!p || (hover && target>data.at(-1).x+.000001)){out.value='—';continue}
-    ctx.beginPath();ctx.arc(x(p.x),y(p.y),4,0,Math.PI*2);ctx.fill();
-    out.value=(hover?'':iso(data[0].d)+' → ')+iso(p.d)+'   '+(p.y>0?'+':'')+p.y.toFixed(2)+'%';
+    if(s.code==='btcusd' && $('marks').checked){
+      for(const point of data){
+        const event=events.get(point.d);
+        if(!event)continue;
+        const gx=x(point.x),gy=y(point.y);
+        ctx.beginPath();
+        if(event==='Halving')ctx.rect(gx-4,gy-4,8,8);
+        else{
+          const sign=event==='Top'?1:-1;
+          ctx.moveTo(gx,gy-7*sign);ctx.lineTo(gx-6,gy+4*sign);ctx.lineTo(gx+6,gy+4*sign);
+        }
+        ctx.fill();
+      }
+    }
+    if(valid){
+      ctx.beginPath();ctx.arc(x(p.x),y(p.y),4,0,Math.PI*2);ctx.fill();
+    }
   }
 }
 
+async function cycleSummary(){
+  const peak=Date.parse('2025-10-06')/day;
+  try{
+    const data=await cache.get(['btcusd',halving,today].join('/'));
+    const last=data.at(-1);
+    const top=data.find(p=>p.d===peak);
+    if(!top || last.d!==today)return;
+    $('summary').hidden=false;
+    $('spot').textContent='$'+Math.round(last.price).toLocaleString('en-US');
+    $('asof').textContent=dateLabel(last.d)+' UTC';
+    $('since').textContent=(last.d-halving).toLocaleString()+' days';
+    $('elapsed').textContent=(last.d-peak)+' days';
+    $('change').textContent=pct(100*(last.price/top.price-1));
+  }catch{ $('summary').hidden=true }
+}
 function preset(i){
   $('rows').replaceChildren();
+  $('scale').selectedIndex=i===0||i===4?1:0;
   $('axis').selectedIndex=i && i<4?1:0;
   if(i>=4){
     const fromBottom=i===4;
@@ -216,6 +308,9 @@ $('add').onclick=()=>{
 $('rows').onchange=custom;
 $('axis').onchange=()=>draw();
 canvas.onpointermove=e=>draw(e.offsetX);
-canvas.onpointerleave=()=>draw();
+canvas.onpointerleave=e=>{if(e.pointerType!=='touch')draw()};
 new ResizeObserver(()=>draw()).observe(canvas);
+$('marks').onchange=$('scale').onchange=()=>draw();
+canvas.onpointerdown=e=>draw(e.offsetX);
 preset(0);
+cycleSummary();
