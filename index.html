@@ -197,9 +197,9 @@ body.draw #indEye{left:calc(env(safe-area-inset-left,0px) + 54px)}
   <p>Timeframes</p><div id="msFrames"></div>
   <p>Pivot bars on each side <select id="msDepth"></select></p>
   <label><input id="msLabels" type="checkbox"> Swing labels on the chart timeframe</label>
-  <p>Labels appear on the confirmation candle. A pivot must exceed every high or undercut every low on both sides. Only closed UTC periods count.</p>
+  <p>Labels mark the original wick only after the selected number of later bars close. The table and ribbons change at confirmation. Each high is compared with the previous confirmed high, and each low with the previous confirmed low. A pivot must exceed every high or undercut every low on both sides. Only closed UTC periods count.</p>
   <p><span class="up">Green · HH + HL</span> higher highs and lows<br><span class="dn">Red · LH + LL</span> lower highs and lows<br><span style="color:#ffb400">Amber · mixed or equal</span><br>Gray · insufficient history</p>
-  <p>A close beyond a confirmed swing in the trend direction is a break of structure (BOS). An opposing break is a change of character (CHoCH). The last break remains visible until another occurs. Break dates use UTC confirmation time. EH and EL mean equal highs and lows.</p>
+  <p>A close beyond a confirmed swing in the trend direction is a break of structure (BOS). An opposing break is a change of character (CHoCH). The trend then stays mixed until fresh pivots support a direction. The last break remains visible until another occurs. Break dates use UTC confirmation time. EH and EL mean equal highs and lows.</p>
   <p>High and low show swing levels and distance from the last closed price. The underlined level marks invalidation. A bullish structure breaks below its low, a bearish one above its high. Move the crosshair to inspect history.</p>
   <button id="msApply" class="on">Apply</button> <button id="msCancel">Cancel</button>
 </dialog>
@@ -1670,8 +1670,11 @@ function paintTD(c, D, o) {
   c.textAlign = 'center';
   for (let i = i0; i <= i1 && sp >= 1; i++) {   // under 1 px per bar (whole history on screen) the numbers would only pile up
     const b = BARS[i]; if (!b) continue;
-    const yH = s.priceToCoordinate(b.h), yL = s.priceToCoordinate(b.l);
+    let yH = s.priceToCoordinate(b.h), yL = s.priceToCoordinate(b.l);
     if (yH == null || yL == null) continue;
+    // Leave room for confirmed structure labels sharing this wick.
+    const inset=msInsets.get(i);
+    if(inset){yH-=inset.high||0;yL+=inset.low||0}
     const x = X(i), st = D.setup[i], cd = D.cd[i];
     // Setup numbers: sell setups above the candle, buy setups below
     if (st && o.setup !== 'off' && (st.n === SL || (o.setup === 'all' && !dense))) {
@@ -2027,16 +2030,19 @@ function structureHistory(bars,frame,n,until){
         low=p.l;below=false;
       }
     }
-    const trend=!H||!L?'Waiting':H==='HH'&&L==='HL'?'Bullish':H==='LH'&&L==='LL'?'Bearish':'Mixed';
+    const pattern=!H||!L?'Waiting':H==='HH'&&L==='HL'?'Bullish':H==='LH'&&L==='LL'?'Bearish':'Mixed';
+    // Keep an invalidated swing pair neutral even if price recovers.
+    let trend=(pattern==='Bullish'&&below)||(pattern==='Bearish'&&above)?'Mixed':pattern;
     const up=!above&&b.c>high,down=!below&&b.c<low;
     if(up||down){
       if(up)above=true;
       if(down)below=true;
       const bull=trend==='Bullish',bear=trend==='Bearish';
       breakout=(!bull&&!bear?'Break':up===bull?'BOS':'CHoCH')+(up?' ↑':' ↓');
+      if((bull&&down)||(bear&&up))trend='Mixed';
       brokenAt=end;
     }
-    history.push({end,high,low,H,L,trend,breakout,brokenAt,price:b.c,label});
+    history.push({end,high,low,H,L,trend,breakout,brokenAt,price:b.c,label,pivotIndex:label.length?i-n:null});
   }
   return history;
 }
@@ -2076,7 +2082,12 @@ async function msLoad(){
   }));
   if(token!==msToken||symbol!==cur||frame!==tf)return;
   msRows=items.filter(item=>ms.frames.includes(item.f));
-  if(ms.labels)msLabels=items.find(item=>item.f===frame).history;
+  // Shift only the drawing anchor. Historical states remain indexed by confirmation.
+  if(ms.labels){
+    for(const s of items.find(item=>item.f===frame).history){
+      if(s.pivotIndex!=null)msLabels[s.pivotIndex]=s.label;
+    }
+  }
   $('msRibbon').style.height=msRows.length*14+'px';
   msTable();
   msSize();dirty=true;
@@ -2106,7 +2117,9 @@ chart.subscribeCrosshairMove(p=>{
   const next=p.logical!=null&&BARS[i]?i:null;
   if(next!==msIndex){msIndex=next;msTable();dirty=true}
 });
+const msInsets=new Map();
 function msDraw(c){
+  msInsets.clear();
   if(!ms.on||priceOnly)return;
   const canvas=$('msRibbon'),r=devicePixelRatio,w=el.clientWidth;
   canvas.width=w*r;canvas.height=msRows.length*14*r;
@@ -2128,17 +2141,31 @@ function msDraw(c){
   msRows.forEach(({f},j)=>g.fillText(f,ox+pw+5,j*14+11));
   if(!msLabels.length)return;
   c.save();c.beginPath();c.rect(ox,0,pw,ph);c.clip();c.textAlign='center';c.font='bold 11px system-ui';
-  let prev=-Infinity;
+  const occupied=[];
+  c.lineWidth=1;c.setLineDash([]);
   for(let i=start;i<=last;i++){
-    const labels=msLabels[i]?.label,x=ox+x0+i*sp;
-    if(!labels?.length||x-prev<24)continue;
-    prev=x;
+    const labels=msLabels[i],x=ox+x0+i*sp;
+    if(!labels)continue;
+    while(occupied.length && x-occupied[0].x>=24)occupied.shift();
     for(const tag of labels){
-      const top=tag.endsWith('H'),b=BARS[i];
-      const y=act().priceToCoordinate(top?b.h:b.l)+(top?-7:15);
-      c.fillStyle='#080b10';c.fillRect(x-11,y-11,22,14);
-      c.fillStyle=tag[0]==='H'?msColors.Bullish:tag[0]==='L'?msColors.Bearish:msColors.Mixed;
-      c.fillText(tag,x,y);
+      const top=tag.endsWith('H'),b=BARS[i],dir=top?-1:1;
+      const wick=act().priceToCoordinate(top?b.h:b.l);
+      if(wick==null||wick<0||wick>ph)continue;
+      c.strokeStyle=c.fillStyle=tag[0]==='H'?msColors.Bullish:tag[0]==='L'?msColors.Bearish:msColors.Mixed;
+      c.beginPath();c.arc(x,wick,2,0,Math.PI*2);c.fill();
+      // Stagger nearby labels vertically. Keep the wick dot at dense zoom.
+      const offset=[15,31,47].find(d=>{
+        const y=wick+dir*d;
+        return y>=7&&y<=ph-7&&!occupied.some(p=>Math.abs(p.y-y)<15);
+      });
+      if(!offset)continue;
+      const y=wick+dir*offset;
+      occupied.push({x,y});
+      if(!msInsets.has(i))msInsets.set(i,{});
+      msInsets.get(i)[top?'high':'low']=offset+7;
+      c.beginPath();c.moveTo(x,wick);c.lineTo(x,y);c.stroke();
+      c.fillStyle='#080b10';c.fillRect(x-11,y-7,22,14);
+      c.fillStyle=c.strokeStyle;c.fillText(tag,x,y+4);
     }
   }
   c.restore();
