@@ -156,12 +156,21 @@ body.dlg #modal,body.idlg #imodal{display:flex}
 #ifm input,#ifm select{font:inherit;font-size:14px;color:var(--tx);background:#000;border:1px solid var(--line);border-radius:6px;padding:4px 6px;width:100%}
 #ifm input[type=checkbox]{width:20px;height:20px;justify-self:start;accent-color:var(--acc)}
 #ifm input[type=color]{height:30px;padding:2px}
+#indEye{position:fixed;z-index:10;left:calc(env(safe-area-inset-left,0px) + 8px);top:calc(env(safe-area-inset-top,0px) + 104px);width:40px;height:40px;padding:8px;background:#090c10;color:#bcc9d7}
+#indEye[aria-pressed=true]{color:var(--acc);border-color:var(--acc)}
+#indEye[aria-pressed=false] .slash{display:none}
+body.draw #indEye{left:calc(env(safe-area-inset-left,0px) + 54px)}
 #structure{max-height:45dvh;overflow-y:auto;background:#090c10;color:#ced7e1;border-top:1px solid var(--line);font:12px/1.5 system-ui;font-variant-numeric:tabular-nums}
 .mshead,.msrow{display:flex;align-items:center;gap:8px;padding:1px 8px}
 .mshead button{padding:1px 8px;font-size:16px}
 #msStatus{margin-right:auto;color:#acb9c9}
 #msRibbon{display:block;width:100%}
-.msrow{display:grid;grid-template-columns:32px 72px 1fr 1fr 110px;max-width:950px;border-top:1px solid #222831}
+.msrow{display:grid;grid-template-columns:32px 72px 1fr 1fr 158px;max-width:950px;border-top:1px solid #222831}
+/* Cursor values must never change the space reserved for the chart. */
+.msrow{height:24px;white-space:nowrap;align-content:center}
+.msrow>span,#msStatus{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.mshead{height:30px}
+.mshead button{flex:none}
 .msrow small{color:#99a7b6;font-size:11px}
 #msDialog{background:var(--panel);color:var(--tx);border:1px solid #343b46;border-radius:12px;max-width:min(430px,94vw);max-height:88vh;font-size:14px}
 #msDialog::backdrop{background:#000a}
@@ -170,7 +179,7 @@ body.dlg #modal,body.idlg #imodal{display:flex}
 #msDialog input{accent-color:var(--acc)}
 #msDialog select{background:#191f26;color:white;padding:5px}
 @media(max-width:680px){
-.msrow{min-height:34px;font-size:11px;grid-template-columns:23px 49px 1fr 1fr 65px;gap:3px;padding:1px 4px}
+.msrow{height:36px;font-size:11px;grid-template-columns:23px 49px 1fr 1fr 74px;gap:3px;padding:1px 4px}
 .msrow small{display:block;font-size:10px}
 .mshead{gap:4px;padding:1px 4px;font-size:11px}
 }
@@ -196,6 +205,11 @@ body.dlg #modal,body.idlg #imodal{display:flex}
 </dialog>
 
 <button id="mb" aria-label="Menu">&#9776;</button>
+<button id="indEye" aria-label="Hide all indicators" title="Hide all indicators" aria-pressed="false">
+  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true">
+    <path d="M2 12Q12 -3 22 12Q12 27 2 12Z"/><circle cx="12" cy="12" r="3"/><path class="slash" d="M3 3L21 21"/>
+  </svg>
+</button>
 <button id="db" aria-label="Drawing tools" title="Drawing tools (D)">&#9998;</button>
 <div id="hud"><b id="nm"></b><span id="px"></span><span id="chg"></span><select id="htf" aria-label="Timeframe"></select><button id="fx" title="Indicators">&#402;x</button></div>
 <div id="dt">
@@ -1842,13 +1856,27 @@ function syncSeries(k) {
   if (T.levels && main) for (const [id, , v] of T.levels(c)) if (c['s_' + id] !== false)
     r.pl.push([main, main.createPriceLine({price: +v, color: hexA(c.c_lv, 0.6), lineWidth: 1, lineStyle: LC.LineStyle.Dashed, axisLabelVisible: false, title: ''})]);
 }
+// Temporary price-only view. Leave indicator settings and merged groups intact.
+let priceOnly = false;
+function toggleIndicators() {
+  const range = chart.timeScale().getVisibleLogicalRange();
+  priceOnly = !priceOnly;
+  const eye = $('indEye');
+  eye.setAttribute('aria-pressed', String(priceOnly));
+  eye.title = priceOnly ? 'Show indicators' : 'Hide all indicators';
+  eye.setAttribute('aria-label', eye.title);
+  msLoad().catch(reportErr);
+  applyInd().catch(reportErr);
+  if (range) chart.timeScale().setVisibleLogicalRange(range);
+}
+$('indEye').onclick = toggleIndicators;
 function buildInd() {
   normPanes();
-  const groups = panesOrder(), overlays = IKEYS.filter(k => ITYPES[k].overlay && active(k));
+  const groups = priceOnly ? [] : panesOrder(), overlays = priceOnly ? [] : IKEYS.filter(k => ITYPES[k].overlay && active(k));
   const sg = JSON.stringify([overlays, groups]);
   if (sg === structSig) { for (const k in RT) syncSeries(k); applyMaximize(); buildLegends(); dirty = true; return; }   // same layout: update in place
   if (paneKeys.length) savePaneH();
-  for (const k in RT) for (const id in RT[k].s) chart.removeSeries(RT[k].s[id]);
+  for (const k in RT) for (const id in RT[k].s) { LAST.delete(RT[k].s[id]); chart.removeSeries(RT[k].s[id]); }
   RT = {}; IDATA = {};
   while (chart.panes().length > 1) { try { chart.removePane(chart.panes().length - 1); } catch (e) { break; } }
   structSig = sg; maxPane = null; maxSaved = null;   // a new layout ends full window
@@ -2027,8 +2055,8 @@ function msSave(){
 async function msLoad(){
   const token=++msToken, symbol=cur,frame=tf,bars=BARS;
   msRows=[];msLabels=[];msIndex=null;dirty=true;
-  $('structure').hidden=!ms.on;
-  if(!ms.on){el.style.height='100%';return}
+  $('structure').hidden=!ms.on||priceOnly;
+  if(!ms.on||priceOnly){el.style.height='100%';return}
   $('msStatus').textContent='Loading…';
   if(!bars.length)$('msTable').replaceChildren();
   const frames=new Set(ms.frames);
@@ -2054,7 +2082,7 @@ async function msLoad(){
   msSize();dirty=true;
 }
 function msSize(){
-  if(ms.on)el.style.height='calc(100% - '+$('structure').offsetHeight+'px)';
+  if(ms.on&&!priceOnly)el.style.height='calc(100% - '+$('structure').offsetHeight+'px)';
 }
 new ResizeObserver(()=>requestAnimationFrame(msSize)).observe($('structure'));
 function msTable(){
@@ -2063,7 +2091,7 @@ function msTable(){
   const aligned=['Bullish','Bearish'].includes(trend)&&states.length>1&&states.every(s=>s?.trend===trend);
   const stamp=t=>new Date(t*1000).toISOString().slice(0,10);
   $('msStatus').textContent=(msIndex==null?'Latest closed':new Date(BARS[msIndex].t*1000).toISOString().slice(0,INTRA.includes(tf)?16:10).replace('T',' '))+(aligned?' · '+trend+' alignment':'');
-  let html='<div class="msrow" style="min-height:0"><span>TF</span><span>Trend</span><span>High</span><span>Low</span><span>Last break</span></div>';
+  let html='<div class="msrow" style="height:20px"><span>TF</span><span>Trend</span><span>High</span><span>Low</span><span>Last break</span></div>';
   states.forEach((s,i)=>{
     const level=(tag,v)=>v==null?'—':(tag||'–')+' '+fmt(v)+' <small>'+((v/s.price-1)*100).toFixed(1)+'%</small>';
     const high=level(s?.H,s?.high),low=level(s?.L,s?.low);
@@ -2079,7 +2107,7 @@ chart.subscribeCrosshairMove(p=>{
   if(next!==msIndex){msIndex=next;msTable();dirty=true}
 });
 function msDraw(c){
-  if(!ms.on)return;
+  if(!ms.on||priceOnly)return;
   const canvas=$('msRibbon'),r=devicePixelRatio,w=el.clientWidth;
   canvas.width=w*r;canvas.height=msRows.length*14*r;
   const g=canvas.getContext('2d');
@@ -2131,6 +2159,7 @@ $('msApply').onclick=()=>{
 };
 
 $('fx').onclick = () => openPop($('fx'), p => {
+  if (priceOnly) toggleIndicators();
   const l = h('div', {className: 'list'});
   l.append(h('button',{onclick:()=>{ms.on=!ms.on;closePop();msSave()}},
     h('span',{className:'ck',textContent:ms.on?'✓':''}),'Market structure'));
