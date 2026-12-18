@@ -156,10 +156,45 @@ body.dlg #modal,body.idlg #imodal{display:flex}
 #ifm input,#ifm select{font:inherit;font-size:14px;color:var(--tx);background:#000;border:1px solid var(--line);border-radius:6px;padding:4px 6px;width:100%}
 #ifm input[type=checkbox]{width:20px;height:20px;justify-self:start;accent-color:var(--acc)}
 #ifm input[type=color]{height:30px;padding:2px}
+#structure{max-height:45dvh;overflow-y:auto;background:#090c10;color:#ced7e1;border-top:1px solid var(--line);font:12px/1.5 system-ui;font-variant-numeric:tabular-nums}
+.mshead,.msrow{display:flex;align-items:center;gap:8px;padding:1px 8px}
+.mshead button{padding:1px 8px;font-size:16px}
+#msStatus{margin-right:auto;color:#acb9c9}
+#msRibbon{display:block;width:100%}
+.msrow{display:grid;grid-template-columns:32px 72px 1fr 1fr 110px;max-width:950px;border-top:1px solid #222831}
+.msrow small{color:#99a7b6;font-size:11px}
+#msDialog{background:var(--panel);color:var(--tx);border:1px solid #343b46;border-radius:12px;max-width:min(430px,94vw);max-height:88vh;font-size:14px}
+#msDialog::backdrop{background:#000a}
+#msDialog p{color:#afbbc9}
+#msFrames{display:flex;flex-wrap:wrap;gap:8px}
+#msDialog input{accent-color:var(--acc)}
+#msDialog select{background:#191f26;color:white;padding:5px}
+@media(max-width:680px){
+.msrow{min-height:34px;font-size:11px;grid-template-columns:23px 49px 1fr 1fr 65px;gap:3px;padding:1px 4px}
+.msrow small{display:block;font-size:10px}
+.mshead{gap:4px;padding:1px 4px;font-size:11px}
+}
 </style>
 </head>
 <body>
 <main id="chart"></main>
+<section id="structure" hidden>
+  <div class="mshead"><strong>Structure</strong><span id="msStatus"></span><button id="msSettings" aria-label="Market structure settings">⚙</button><button id="msClose" aria-label="Close market structure">×</button></div>
+  <canvas id="msRibbon" aria-label="Historical market structure by timeframe"></canvas>
+  <div id="msTable"></div>
+</section>
+<dialog id="msDialog">
+  <strong>Market structure</strong>
+  <p>Timeframes</p><div id="msFrames"></div>
+  <p>Pivot bars on each side <select id="msDepth"></select></p>
+  <label><input id="msLabels" type="checkbox"> Swing labels on the chart timeframe</label>
+  <p>Labels appear on the confirmation candle. A pivot must exceed every high or undercut every low on both sides. Only closed UTC periods count.</p>
+  <p><span class="up">Green · HH + HL</span> higher highs and lows<br><span class="dn">Red · LH + LL</span> lower highs and lows<br><span style="color:#ffb400">Amber · mixed or equal</span><br>Gray · insufficient history</p>
+  <p>A close beyond a confirmed swing in the trend direction is a break of structure (BOS). An opposing break is a change of character (CHoCH). The last break remains visible until another occurs. Break dates use UTC confirmation time. EH and EL mean equal highs and lows.</p>
+  <p>High and low show swing levels and distance from the last closed price. The underlined level marks invalidation. A bullish structure breaks below its low, a bearish one above its high. Move the crosshair to inspect history.</p>
+  <button id="msApply" class="on">Apply</button> <button id="msCancel">Cancel</button>
+</dialog>
+
 <button id="mb" aria-label="Menu">&#9776;</button>
 <button id="db" aria-label="Drawing tools" title="Drawing tools (D)">&#9998;</button>
 <div id="hud"><b id="nm"></b><span id="px"></span><span id="chg"></span><select id="htf" aria-label="Timeframe"></select><button id="fx" title="Indicators">&#402;x</button></div>
@@ -819,6 +854,7 @@ function render() {
   c.setTransform(r, 0, 0, r, 0, 0); c.clearRect(0, 0, w, h);
 
   GM = geo();
+  msDraw(c);
   for (const f of [dpSync, placeLegends, placeScaleBtns, placeTbar, placePaneBtns]) { try { f(); } catch (e) { reportErr(e); } }   // independent: one failing never hides the others
   if (!GM) return;
   const {pw, ph, ox, fh} = GM;
@@ -1317,6 +1353,7 @@ async function show() {
   T = bars.map(b => b.t); BARS = bars; G = GS[tf]; draft = null; drag = null;
   zoomLimit();
   barCache.clear(); buildInd(); indData();
+  msLoad().catch(reportErr);
   if (!mine().some(d => d.id === sel)) sel = null;
   const kf = KEY[PERIOD[tf]];
   bounds = [];
@@ -1936,8 +1973,167 @@ function fillBand(c, up, lo, col) {
   flush(); c.restore();
 }
 
+// Confirm a unique swing only at the close of its rightmost neighbour.
+// Each snapshot contains only information available at that close.
+function structureHistory(bars,frame,n,until){
+  const history=[];
+  let high,low,H='',L='',above=false,below=false,breakout='',brokenAt;
+  for(let i=0;i<bars.length;i++){
+    const b=bars[i], end=structureEnd(b.t,frame);
+    if(end>until)break;
+    const label=[];
+    if(i>=2*n){
+      const p=bars[i-n];
+      let top=true,bottom=true;
+      for(let j=i-2*n;j<=i;j++){
+        if(j===i-n)continue;
+        if(bars[j].h>=p.h)top=false;
+        if(bars[j].l<=p.l)bottom=false;
+      }
+      if(top){
+        if(high!=null){H=p.h>high?'HH':p.h<high?'LH':'EH';label.push(H)}
+        high=p.h;above=false;
+      }
+      if(bottom){
+        if(low!=null){L=p.l>low?'HL':p.l<low?'LL':'EL';label.push(L)}
+        low=p.l;below=false;
+      }
+    }
+    const trend=!H||!L?'Waiting':H==='HH'&&L==='HL'?'Bullish':H==='LH'&&L==='LL'?'Bearish':'Mixed';
+    const up=!above&&b.c>high,down=!below&&b.c<low;
+    if(up||down){
+      if(up)above=true;
+      if(down)below=true;
+      const bull=trend==='Bullish',bear=trend==='Bearish';
+      breakout=(!bull&&!bear?'Break':up===bull?'BOS':'CHoCH')+(up?' ↑':' ↓');
+      brokenAt=end;
+    }
+    history.push({end,high,low,H,L,trend,breakout,brokenAt,price:b.c,label});
+  }
+  return history;
+}
+function structureEnd(t,frame){
+  if(frame!=='1M')return t+GS[frame];
+  const d=new Date(t*1000);
+  return Date.UTC(d.getUTCFullYear(),d.getUTCMonth()+1,1)/1000;
+}
+const ms={on:false,frames:['4H','1D','3D'],depth:3,labels:false,...JSON.parse(localStorage.getItem('structureV1')||'{}')};
+const msColors={Waiting:'#414955',Bullish:'#00d5a0',Bearish:'#ff5267',Mixed:'#ffb400'};
+let msRows=[],msToken=0,msIndex=null,msLabels=[];
+function msSave(){
+  localStorage.setItem('structureV1',JSON.stringify(ms));
+  msLoad().catch(reportErr);
+}
+async function msLoad(){
+  const token=++msToken, symbol=cur,frame=tf,bars=BARS;
+  msRows=[];msLabels=[];msIndex=null;dirty=true;
+  $('structure').hidden=!ms.on;
+  if(!ms.on){el.style.height='100%';return}
+  $('msStatus').textContent='Loading…';
+  if(!bars.length)$('msTable').replaceChildren();
+  const frames=new Set(ms.frames);
+  if(ms.labels)frames.add(frame);
+  const items=await Promise.all([...frames].map(async f=>{
+    const source=frame===f?bars:await getBars(key(symbol,f));
+    const meta=await getMeta(key(symbol,SRC[f]||f));
+    const cutoff=Math.min(Date.now(),meta?.sync||0)/1000;
+    const history=structureHistory(source,f,ms.depth,cutoff);
+    let j=-1;
+    const states=bars.map(b=>{
+      const end=structureEnd(b.t,frame);
+      while(j+1<history.length&&history[j+1].end<=end)j++;
+      return history[j];
+    });
+    return {f,states,history};
+  }));
+  if(token!==msToken||symbol!==cur||frame!==tf)return;
+  msRows=items.filter(item=>ms.frames.includes(item.f));
+  if(ms.labels)msLabels=items.find(item=>item.f===frame).history;
+  $('msRibbon').style.height=msRows.length*14+'px';
+  msTable();
+  msSize();dirty=true;
+}
+function msSize(){
+  if(ms.on)el.style.height='calc(100% - '+$('structure').offsetHeight+'px)';
+}
+new ResizeObserver(()=>requestAnimationFrame(msSize)).observe($('structure'));
+function msTable(){
+  const states=msRows.map(row=>msIndex==null?row.history.at(-1):row.states[msIndex]);
+  const trend=states[0]?.trend;
+  const aligned=['Bullish','Bearish'].includes(trend)&&states.length>1&&states.every(s=>s?.trend===trend);
+  const stamp=t=>new Date(t*1000).toISOString().slice(0,10);
+  $('msStatus').textContent=(msIndex==null?'Latest closed':new Date(BARS[msIndex].t*1000).toISOString().slice(0,INTRA.includes(tf)?16:10).replace('T',' '))+(aligned?' · '+trend+' alignment':'');
+  let html='<div class="msrow" style="min-height:0"><span>TF</span><span>Trend</span><span>High</span><span>Low</span><span>Last break</span></div>';
+  states.forEach((s,i)=>{
+    const level=(tag,v)=>v==null?'—':(tag||'–')+' '+fmt(v)+' <small>'+((v/s.price-1)*100).toFixed(1)+'%</small>';
+    const high=level(s?.H,s?.high),low=level(s?.L,s?.low);
+    const invalidation=s?.trend==='Bullish'?'low':s?.trend==='Bearish'?'high':'';
+    html+='<div class="msrow"><b>'+msRows[i].f+'</b><span style="color:'+(s&&s.trend!=='Waiting'?msColors[s.trend]:'#95a1af')+'">'+(s?.trend||'Waiting')+'</span><span>'+(invalidation==='high'?'<u>'+high+'</u>':high)+'</span><span>'+(invalidation==='low'?'<u>'+low+'</u>':low)+'</span><span>'+(s?.breakout?s.breakout+' <small>'+stamp(s.brokenAt)+'</small>':'—')+'</span></div>';
+  });
+  $('msTable').innerHTML=html;
+}
+chart.subscribeCrosshairMove(p=>{
+  if(!ms.on||!msRows.length)return;
+  const i=Math.round(p.logical);
+  const next=p.logical!=null&&BARS[i]?i:null;
+  if(next!==msIndex){msIndex=next;msTable();dirty=true}
+});
+function msDraw(c){
+  if(!ms.on)return;
+  const canvas=$('msRibbon'),r=devicePixelRatio,w=el.clientWidth;
+  canvas.width=w*r;canvas.height=msRows.length*14*r;
+  const g=canvas.getContext('2d');
+  g.scale(r,r);
+  if(!GM)return;
+  const {ox,x0,sp,pw,ph}=GM;
+  const start=Math.max(0,Math.floor(-x0/sp)),last=Math.min(BARS.length-1,Math.ceil((pw-x0)/sp));
+  g.save();g.beginPath();g.rect(ox,0,pw,14*msRows.length);g.clip();
+  msRows.forEach(({states},j)=>{
+    for(let i=start;i<=last;i++){
+      g.fillStyle=msColors[states[i]?.trend||'Waiting'];
+      g.fillRect(ox+x0+(i-.5)*sp,j*14+1,sp+.5,11);
+    }
+  });
+  if(msIndex!=null){g.fillStyle='white';g.fillRect(ox+x0+msIndex*sp,0,1.5,canvas.height)}
+  g.restore();
+  g.font='bold 11px system-ui';g.fillStyle='#ced7e1';
+  msRows.forEach(({f},j)=>g.fillText(f,ox+pw+5,j*14+11));
+  if(!msLabels.length)return;
+  c.save();c.beginPath();c.rect(ox,0,pw,ph);c.clip();c.textAlign='center';c.font='bold 11px system-ui';
+  let prev=-Infinity;
+  for(let i=start;i<=last;i++){
+    const labels=msLabels[i]?.label,x=ox+x0+i*sp;
+    if(!labels?.length||x-prev<24)continue;
+    prev=x;
+    for(const tag of labels){
+      const top=tag.endsWith('H'),b=BARS[i];
+      const y=act().priceToCoordinate(top?b.h:b.l)+(top?-7:15);
+      c.fillStyle='#080b10';c.fillRect(x-11,y-11,22,14);
+      c.fillStyle=tag[0]==='H'?msColors.Bullish:tag[0]==='L'?msColors.Bearish:msColors.Mixed;
+      c.fillText(tag,x,y);
+    }
+  }
+  c.restore();
+}
+$('msClose').onclick=()=>{ms.on=false;msSave()};
+for(let n=1;n<=10;n++)$('msDepth').add(new Option(n,n));
+$('msSettings').onclick=()=>{
+  $('msFrames').innerHTML=TFS.map(f=>'<label><input type="checkbox" value="'+f+'" '+(ms.frames.includes(f)?'checked':'')+'>'+f+'</label>').join('');
+  $('msLabels').checked=ms.labels;$('msDepth').value=ms.depth;
+  $('msDialog').showModal();
+};
+$('msCancel').onclick=()=>$('msDialog').close();
+$('msApply').onclick=()=>{
+  const frames=[...$('msFrames').querySelectorAll(':checked')].map(e=>e.value);
+  if(!frames.length)return alert('Choose at least one timeframe.');
+  Object.assign(ms,{frames,depth:+$('msDepth').value,labels:$('msLabels').checked});
+  $('msDialog').close();msSave();
+};
+
 $('fx').onclick = () => openPop($('fx'), p => {
   const l = h('div', {className: 'list'});
+  l.append(h('button',{onclick:()=>{ms.on=!ms.on;closePop();msSave()}},
+    h('span',{className:'ck',textContent:ms.on?'✓':''}),'Market structure'));
   for (const k of IKEYS) l.append(h('button', {onclick: () => {
       const c = INS[k]; c.on = !c.on;
       if (c.on) { c.hide = false; if (!ITYPES[k].overlay) c.pane = panesOrder().length + 1; }   // a new oscillator opens in a new pane at the bottom
