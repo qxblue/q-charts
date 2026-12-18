@@ -1,0 +1,53 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Compare assets · Charts</title>
+<style>
+*{box-sizing:border-box}
+body{margin:auto;max-width:1180px;padding:24px 4%;background:#000;color:#e3e8ef;font:14px/1.5 system-ui;color-scheme:dark}
+a{color:#ffb400;text-decoration:none}
+h1{font-size:clamp(24px,4vw,34px);letter-spacing:-.04em;margin:12px 0}
+nav,header,.row{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+button,input,select{background:#101318;border:1px solid #293039;border-radius:7px;padding:8px;color:inherit;font:inherit;min-width:0}
+button,select{cursor:pointer}
+button:hover,select:hover{border-color:#ffb400}
+button[aria-pressed=true]{background:#ffb400;color:black;font-weight:600}
+section{margin:18px 0;background:#090b0e;border:1px solid #23272d;border-radius:12px;padding:14px}
+header{justify-content:space-between}
+canvas{display:block;width:100%;height:clamp(290px,44vh,540px);touch-action:pan-y}
+.row{border-top:1px solid #23272d;padding:12px 0}
+.row select{color:var(--color);font-weight:600;width:190px}
+output{color:var(--color);margin-left:auto;font-variant-numeric:tabular-nums}
+small,p,#cursor{color:#99a5b4;font-size:13px}
+#cursor{min-height:22px}
+#error{color:#ff998b}
+@media(max-width:780px){
+.row{display:grid;grid-template-columns:1fr 1fr 36px}
+.row select{grid-column:span 2;width:100%}
+.row button{grid-area:1/3}
+output{grid-column:1/-1;margin:0}
+input{width:100%;font-size:13px;padding:6px}
+}
+</style>
+<a href="index.html">← Charts</a>
+<h1>Compare assets</h1>
+<nav id="presets">
+<button>Bitcoin cycles</button><button>BTC vs S&amp;P 500</button><button>BTC vs gold</button><button>All three</button>
+</nav>
+<section>
+<header><strong>Return since start</strong>
+<select id="axis" aria-label="Time scale"><option>Days since start</option><option>Calendar dates</option><option>Period progress (%)</option></select>
+</header>
+<canvas aria-label="Percentage returns for selected assets"></canvas>
+<div id="cursor"></div>
+<div id="error" role="status"></div>
+</section>
+<nav id="ranges">Set all periods <button>1M</button><button>6M</button><button>1Y</button><button>4Y</button><button>Since 2024 halving</button></nav>
+<p>Choose an asset, start date and end date for each line.</p>
+<div id="rows"></div>
+<button id="add">+ Add asset or period</button>
+<p>Each line starts at 0% on its first available trading day. Period progress stretches each line to the same width. Bitcoin cycles run from halving day to the day before the next halving, or today for the current cycle.</p>
+<small>Daily USD prices from Bitstamp and Yahoo Finance. Today’s prices may change. Indices and gold futures use the Worker URL in <a href="index.html">Charts → Setup</a>.</small>
+<script src="compare.js"></script>
+</html>
