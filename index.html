@@ -135,7 +135,8 @@ h3 .hh{letter-spacing:0;text-transform:none;font-weight:400}
 #tfs button{padding:6px 0;font-size:13px}
 #cts{display:grid;grid-template-columns:1fr 1fr;gap:4px;margin-top:4px}
 #cts button{padding:5px 0;font-size:13px}
-#syms{display:grid;gap:4px}
+#syms,.assetGroup{display:grid;gap:4px}
+#syms h4{margin:8px 0 2px;color:var(--acc);font-size:12px;letter-spacing:.08em;text-transform:uppercase}
 #syms button{display:flex;align-items:baseline;gap:8px;text-align:left;padding:9px 10px;font-weight:400;-webkit-user-select:none;user-select:none;-webkit-touch-callout:none}
 #syms button.drag{border-color:var(--acc);background:#1b1608;box-shadow:0 6px 18px rgba(0,0,0,.7);transform:scale(1.02);cursor:grabbing}
 #syms .n{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
@@ -241,7 +242,7 @@ body.draw #indEye{left:calc(env(safe-area-inset-left,0px) + 54px)}
     <a href="compare.html" style="display:block;color:var(--acc);padding:10px 0;text-decoration:none;font-weight:600">Compare assets ↗</a>
     <h3>Timeframe</h3><div id="tfs"></div>
     <div id="cts"><button data-ct="candle">Candles</button><button data-ct="line">Line</button></div>
-    <h3 class="hrow"><span>Symbols, 1D close</span><span class="hh">hold &amp; drag to reorder</span></h3><div id="syms"></div>
+    <h3 class="hrow"><span>Symbols, 1D close</span><span class="hh">drag within sections</span></h3><div id="syms"></div>
   </div>
   <div id="sb"><p id="st"></p><div class="row"><button id="rf">Refresh</button><button id="sg">Settings</button></div></div>
 </aside>
@@ -293,8 +294,14 @@ const SYMS = [
   {id:'TSLA', name:'Tesla', src:'y', code:'TSLA'},
   {id:'MSFT', name:'Microsoft', src:'y', code:'MSFT'},
   {id:'AAPL', name:'Apple', src:'y', code:'AAPL'},
+  {id:'VIX', name:'CBOE Volatility Index', src:'y', code:'^VIX'},
+  {id:'GOOGL', name:'Google (Alphabet A)', src:'y', code:'GOOGL'},
+  {id:'META', name:'Meta Platforms', src:'y', code:'META'},
+  {id:'AMZN', name:'Amazon', src:'y', code:'AMZN'},
 ];
-const LBL = {NDX:'Nasdaq 100', SPX:'S&amp;P 500', SOX:'Semis (SOX)', DXY:'DXY', XAU:'Gold', BTC:'Bitcoin', ETH:'Ethereum', SOL:'Solana', NVDA:'NVIDIA', ANT:'Anthropic', SPCX:'SpaceX', TSLA:'Tesla', MSFT:'Microsoft', AAPL:'Apple'};   // used via innerHTML
+const assetGroups = ['Crypto','Indexes','Stocks','Commodities'];
+const assetGroup = s => s.src==='c'?'Crypto':s.id==='XAU'?'Commodities':s.code===s.id?'Stocks':'Indexes';
+const LBL = {NDX:'Nasdaq 100', SPX:'S&amp;P 500', SOX:'Semis (SOX)', DXY:'DXY', XAU:'Gold', BTC:'Bitcoin', ETH:'Ethereum', SOL:'Solana', NVDA:'NVIDIA', ANT:'Anthropic', SPCX:'SpaceX', TSLA:'Tesla', MSFT:'Microsoft', AAPL:'Apple', VIX:'VIX', GOOGL:'Google', META:'Meta', AMZN:'Amazon'};   // used via innerHTML
 const TFS = ['1H', '4H', '12H', '1D', '3D', '1W', '1M'];
 const INTRA = ['1H', '4H', '12H'];
 const GS = {'1H': 3600, '4H': 14400, '12H': 43200, '1D': 86400, '3D': 259200, '1W': 604800, '1M': 2629800};   // nominal bar length
@@ -1490,7 +1497,8 @@ const LEVEL_C = '#aab9cd';
 const ITYPES = {
   ma3: {
     long: 'Moving Averages', overlay: true,
-    def: {on: true, vals: true,
+    extraStyle: [['s_names','Line identifiers beside prices','chk']],
+    def: {on: true, vals: true, s_names: true,
       m1: true, m1t: 'SMA', m1l: 21, m1tf: '1W', m1s: 'close', c_m1: '#00e5ff',
       m2: true, m2t: 'SMA', m2l: 50, m2tf: '1D', m2s: 'close', c_m2: '#ffb400',
       m3: true, m3t: 'SMA', m3l: 200, m3tf: '1D', m3s: 'close', c_m3: '#ff4fd8'},
@@ -1848,6 +1856,10 @@ function syncSeries(k) {
     const o = {color: c['c_' + (p.col || p.id)], title: '', priceScaleId: r.side, priceLineVisible: false,
       lastValueVisible: !p.nolast, visible: !c.hide && plotOn(c, p),
       autoscaleInfoProvider: !T.overlay && c.fixed ? () => ({priceRange: {minValue: 0, maxValue: 100}}) : base => base()};
+    if(k==='ma3' && c.s_names){
+      const frame=c[p.id+'tf'];
+      o.title=c[p.id+'t']+' '+c[p.id+'l']+' · '+(frame==='chart'?tf:frame);
+    }
     if (kind === 'line') Object.assign(o, {lineWidth: p.w, crosshairMarkerVisible: false});
     else o.base = 0;   // histogram bars grow from zero; per-bar colours come with the data
     if (r.s[p.id]) r.s[p.id].applyOptions(o);
@@ -2650,11 +2662,17 @@ let sd = null, sdEnd = 0;   // symbol drag state
 function renderSyms() {
   const box = $('syms');
   box.innerHTML = '';
+  const groups = new Map();
+  for(const name of assetGroups){
+    const group=h('div',{className:'assetGroup'});
+    groups.set(name,group);
+    box.append(h('h4',{textContent:name}),group);
+  }
   ordered().forEach(s => {
     const b = document.createElement('button');
     b.dataset.id = s.id; b.innerHTML = '<span class="n">' + LBL[s.id] + '</span><span class="p"></span><span class="c"></span>';
     b.onclick = () => { if (Date.now() - sdEnd < 350) return; cur = s.id; show(); };   // ignore the click that ends a drag
-    box.appendChild(b);
+    groups.get(assetGroup(s)).appendChild(b);
   });
   marks(); quotes();
 }
@@ -2674,7 +2692,7 @@ function endSD() {
   clearTimeout(sd.timer);
   if (sd.on) {
     sd.b.classList.remove('drag'); sdEnd = Date.now();
-    order = [...$('syms').children].map(b => b.dataset.id);
+    order = [...$('syms').querySelectorAll('button[data-id]')].map(b => b.dataset.id);
     setSetting('order', JSON.stringify(order));
     schedBk();
   }
@@ -2688,7 +2706,7 @@ window.addEventListener('pointermove', e => {
     if (dist < 5) return;
     startSD();
   }
-  const box = $('syms'), rows = [...box.children].filter(r => r !== sd.b);
+  const box = sd.b.parentElement, rows = [...box.children].filter(r => r !== sd.b);
   const next = rows.find(r => { const q = r.getBoundingClientRect(); return e.clientY < q.top + q.height / 2; });
   if ((next || null) !== sd.b.nextElementSibling) box.insertBefore(sd.b, next || null);
   const sc = $('sc'), q = sc.getBoundingClientRect();   // scroll the list when dragging near its edges
@@ -3055,7 +3073,12 @@ $('fh').onclick = fullImport;
 $('rp').onclick = () => repairData(false);
 $('ab').onclick = () => { if (!ghOK()) { say('Tap GitHub setup first'); return; } backupAnalysis(true).catch(e => say('Indicator data backup: ' + e.message)); };
 $('xa').onclick = () => exportCSV().catch(e => say('Export failed: ' + e.message));
-[['all', 'All symbols'], ...SYMS.map(s => [s.id, s.name])].forEach(([v, t]) => $('xs').add(new Option(t, v)));
+$('xs').add(new Option('All symbols','all'));
+for(const name of assetGroups){
+  const group=h('optgroup',{label:name});
+  for(const s of ordered())if(assetGroup(s)===name)group.append(new Option(s.name,s.id));
+  $('xs').append(group);
+}
 [['all', 'All timeframes'], ...TFS.map(t => [t, t])].forEach(([v, t]) => $('xt').add(new Option(t, v)));
 $('cf').onclick = () => {
   const v = prompt('Cloudflare Worker URL (used for stocks, indices, DXY and gold data):', localStorage.getItem(WK) || 'https://');

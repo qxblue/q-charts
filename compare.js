@@ -4,14 +4,17 @@ const iso = n => new Date(n*day).toISOString().slice(0,10);
 const today = Math.floor(Date.now()/day);
 const halving = Date.parse('2024-04-20')/day;
 const stocks = {
-  NVDA:'NVIDIA', ANT:'Anthropic', SPCX:'SpaceX', TSLA:'Tesla', MSFT:'Microsoft', AAPL:'Apple'
+  NVDA:'NVIDIA', ANT:'Anthropic', SPCX:'SpaceX', TSLA:'Tesla', MSFT:'Microsoft', AAPL:'Apple',
+  GOOGL:'Google', META:'Meta', AMZN:'Amazon'
 };
-const assets = {
-  ...stocks,
-  btcusd:'Bitcoin', '^GSPC':'S&P 500', 'GC=F':'Gold futures', ethusd:'Ethereum',
-  solusd:'Solana', '^NDX':'Nasdaq 100', '^SOX':'Philadelphia Semis', 'DX-Y.NYB':'US Dollar Index'
+const groups = {
+  Crypto:{btcusd:'Bitcoin',ethusd:'Ethereum',solusd:'Solana'},
+  Indexes:{'^GSPC':'S&P 500','^NDX':'Nasdaq 100','^SOX':'Philadelphia Semis','DX-Y.NYB':'US Dollar Index','^VIX':'VIX'},
+  Stocks:stocks,
+  Commodities:{'GC=F':'Gold futures'}
 };
-const colors = ['#ffb400','#50c4ff','#42dfad','#cd95ff','#ff8089','#e4ecff'];
+const assets=Object.assign({},...Object.values(groups));
+const colors = ['#ffb400','#50c4ff','#42dfad','#cd95ff','#ff8089','#e4ecff','#ff8bc9','#99e64a','#8195ff'];
 const canvas = document.querySelector('canvas');
 const ctx = canvas.getContext('2d');
 const cache = new Map();
@@ -80,7 +83,14 @@ function add(code,start,end){
   row.style.setProperty('--color',colors.find(c=>![...$('rows').children].some(r=>r.style.getPropertyValue('--color')===c)));
   row.innerHTML='<select aria-label="Asset"></select><div class="dates"></div><output></output><button aria-label="Remove line">×</button>';
   const [select,dates,out,remove]=row.children;
-  for(const [key,name] of Object.entries(assets)) select.add(new Option(key in stocks ? name+' ('+key+')' : name,key));
+  for(const [label,entries] of Object.entries(groups)){
+    const group=document.createElement('optgroup');
+    group.label=label;
+    for(const [key,name] of Object.entries(entries)){
+      group.append(new Option(key in stocks ? name+' ('+key+')' : name,key));
+    }
+    select.append(group);
+  }
   select.value=code;
   dateField(dates,'Start',start);
   dateField(dates,'End',end);
