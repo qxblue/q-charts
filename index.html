@@ -186,7 +186,7 @@ body.draw #indEye{left:calc(env(safe-area-inset-left,0px) + 54px)}
 .mshead{gap:4px;padding:1px 4px;font-size:11px}
 }
 /* Keep price data and navigation outside the plot. */
-body{--header:78px;background:#0b1018;padding-top:calc(env(safe-area-inset-top,0px) + var(--header));--mute:#a0aec0;--line:#283343}
+body{--header:78px;background:var(--bg);padding-top:calc(env(safe-area-inset-top,0px) + var(--header));--mute:#a0aec0;--line:#283343}
 #chart{border-top:1px solid #253142}
 #hud{display:flex;align-items:center;right:calc(env(safe-area-inset-right,0px) + 253px);height:32px;gap:8px;font-variant-numeric:tabular-nums}
 #nm{overflow:hidden;text-overflow:ellipsis;min-width:0}
@@ -656,9 +656,19 @@ function scaleW(side) {
   return SW[side];
 }
 // Chart colours (candles, line chart, background); synced between devices like other settings
-const CS_DEF = {up: '#00d5a0', down: '#ff4d5e', border: false, bUp: '#00d5a0', bDown: '#ff4d5e', wick: true, wUp: '#00d5a0', wDown: '#ff4d5e', line: '#ffb400', bg: '#0b1018', grid:true};
-let CS = {...CS_DEF}; try { CS = {...CS_DEF, ...JSON.parse(localStorage.getItem('chartStyle') || '{}')}; } catch (e) {}
+const CS_DEF = {up: '#00d5a0', down: '#ff4d5e', border: false, bUp: '#00d5a0', bDown: '#ff4d5e', wick: true, wUp: '#00d5a0', wDown: '#ff4d5e', line: '#ffb400', bg: '#000000', appBg: '#000000', compareBg: '#000000', grid:true};
+function readChartStyle() {
+  let saved = {};
+  try { saved = JSON.parse(localStorage.getItem('chartStyle')) || {}; } catch {}
+  // Older saves included the previous default even when only candle colors changed.
+  if (!('appBg' in saved) && saved.bg === '#0b1018') delete saved.bg;
+  return {...CS_DEF, ...saved};
+}
+let CS = readChartStyle();
 function applyChartStyle() {
+  document.documentElement.style.setProperty('--bg', CS.appBg);
+  document.querySelector('meta[name="theme-color"]').content = CS.appBg;
+
   candle.applyOptions({upColor: CS.up, downColor: CS.down, borderVisible: !!CS.border, borderUpColor: CS.bUp, borderDownColor: CS.bDown,
     wickVisible: CS.wick !== false, wickUpColor: CS.wUp, wickDownColor: CS.wDown});
   line.applyOptions({color: CS.line});
@@ -672,7 +682,8 @@ function openChartSet() {
       Candles: [['up', 'Body', 'row', {ctl: [['up', 'col'], ['down', 'col']]}],
         ['border', 'Borders', 'row', {chk: 'border', ctl: [['bUp', 'col'], ['bDown', 'col']]}],
         ['wick', 'Wick', 'row', {chk: 'wick', ctl: [['wUp', 'col'], ['wDown', 'col']]}]],
-      Chart: [['line', 'Line chart', 'col'], ['bg', 'Background', 'col'], ['grid','Subtle horizontal grid','chk']],
+      Chart: [['line', 'Line chart', 'col'], ['appBg', 'App background', 'col'],
+        ['bg', 'Chart background', 'col'], ['compareBg', 'Compare background', 'col'], ['grid','Subtle horizontal grid','chk']],
     },
     hint: 'First colour = rising candle, second = falling candle. Each colour picker has an opacity slider.',
     apply: () => { setSetting('chartStyle', JSON.stringify(CS)); applyChartStyle(); dirty = true; },
@@ -2969,7 +2980,7 @@ async function reloadSettings() {
   try { order = JSON.parse(localStorage.getItem('order') || '[]') || []; } catch (e) {}
   magnet = localStorage.getItem('magnet') === '1'; $('dmg').classList.toggle('on', magnet);
   ct = localStorage.getItem('ct') || 'candle';
-  try { CS = {...CS_DEF, ...JSON.parse(localStorage.getItem('chartStyle') || '{}')}; applyChartStyle(); } catch (e) {}
+  try { CS = readChartStyle(); applyChartStyle(); } catch (e) {}
   ps().applyOptions({mode: localStorage.getItem('log0') === '1' ? LOGM() : LC.PriceScaleMode.Normal});
   if (SD) closeSet(false);   // an open settings dialog would be editing replaced objects
   structSig = '';            // rebuild indicator panes for the new settings
