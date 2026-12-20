@@ -142,23 +142,42 @@ function plot(section,series,start,end){
     min=Math.min(min,p.v);max=Math.max(max,p.v);
   }
   if(min===max){min=-.01;max=.01}
-  const x=t=>68+(w-86)*(t-start)/(end-start);
+  const right=w-72, width=right-68;
+  const x=t=>68+width*(t-start)/(end-start);
   const y=v=>18+(h-53)*(max-v)/(max-min);
   let html='';
   for(let i=0;i<=5;i++){
     const v=min+(max-min)*i/5;
-    html+='<path stroke="#202937" d="M68 '+y(v)+'H'+(w-12)+'"/><text x="60" text-anchor="end" y="'+(y(v)+4)+'">'+(100*Math.expm1(v)).toFixed(1)+'%</text>';
+    html+='<path stroke="#202937" d="M68 '+y(v)+'H'+right+'"/><text x="60" text-anchor="end" y="'+(y(v)+4)+'">'+(100*Math.expm1(v)).toFixed(1)+'%</text>';
   }
-  const ticks=Math.max(1,Math.floor((w-100)/115));
+  const ticks=Math.max(1,Math.floor(width/115));
   for(let i=0;i<=ticks;i++){
     const t=start+Math.round((end-start)/DAY*i/ticks)*DAY;
     html+='<text x="'+x(t)+'" text-anchor="'+(i===ticks?'end':i?'middle':'start')+'" y="'+(h-10)+'">'+date(t)+'</text>';
   }
-  html+='<path stroke="#617189" d="M68 '+y(0)+'H'+(w-12)+'"/>';
+  html+='<path stroke="#617189" d="M68 '+y(0)+'H'+right+'"/>';
   for(const s of visible){
     const d=s.points.map(p=>x(p.t).toFixed(1)+','+y(p.v).toFixed(1)).join(' ');
     const p=s.points.at(-1);
     html+='<polyline fill="none" stroke="'+s.color+'" stroke-width="2" '+(s.base?'stroke-dasharray="7 4"':'')+' points="'+d+'"/><circle fill="'+s.color+'" cx="'+x(p.t)+'" cy="'+y(p.v)+'" r="3"/>';
+  }
+  // Keep ticker order aligned with the endpoints, even when several coincide.
+  const labels=visible.map(s=>{
+    const p=s.points.at(-1);
+    return {s,x:x(p.t),y:y(p.v)};
+  }).sort((a,b)=>a.y-b.y);
+  let next=16;
+  for(const label of labels){
+    label.row=Math.max(next,label.y);
+    next=label.row+19;
+  }
+  next=h-34;
+  for(const label of labels.reverse()){
+    const {s}=label;
+    const row=Math.min(next,label.row);
+    next=row-19;
+    html+=`<path d="M${label.x} ${label.y}H${right+3}L${right+17} ${row}" fill="none" stroke="${s.color}" opacity=".7"/>
+      <text class="ticker" x="${right+21}" y="${row+4}" style="fill:${s.color};font-weight:650">${s.id}</text>`;
   }
   svg.innerHTML=html+'<path stroke="#879ab0" stroke-dasharray="3 4"/>';
   const reset=()=>{
@@ -168,7 +187,7 @@ function plot(section,series,start,end){
   reset();
   svg.onpointerleave=reset;
   svg.onpointerdown=svg.onpointermove=e=>{
-    const f=Math.max(0,Math.min(1,(e.clientX-svg.getBoundingClientRect().left-68)/(w-86)));
+    const f=Math.max(0,Math.min(1,(e.clientX-svg.getBoundingClientRect().left-68)/width));
     const t=start+Math.round(f*(end-start)/DAY)*DAY;
     svg.lastChild.setAttribute('d','M'+x(t)+' 12V'+(h-30));
     out.textContent=[date(t),...visible.map(s=>s.id+' '+pct(100*Math.expm1(s.points.find(p=>p.t===t)?.v)))].join('   ·   ');
