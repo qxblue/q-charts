@@ -13,6 +13,7 @@ const SYMS = [
   {id:'TSLA', name:'Tesla', src:'y', code:'TSLA'},
   {id:'MSFT', name:'Microsoft', src:'y', code:'MSFT'},
   {id:'AAPL', name:'Apple', src:'y', code:'AAPL'},
+  {id:'VIX', name:'CBOE Volatility Index', src:'y', code:'^VIX', hidden:true},
   {id:'GOOGL', name:'Google (Alphabet A)', src:'y', code:'GOOGL'},
   {id:'META', name:'Meta Platforms', src:'y', code:'META'},
   {id:'AMZN', name:'Amazon', src:'y', code:'AMZN'},
@@ -203,7 +204,8 @@ const panels=Object.entries(sectors).map(([name,assets])=>{
     const button=document.createElement('button');
     button.innerHTML='<i style="--c:'+color+(base?';border-top-style:dashed':'')+'"></i>'+s.id;
     button.title=s.name;
-    button.setAttribute('aria-pressed','true');
+    button.classList.toggle('dim',!!s.hidden);
+    button.setAttribute('aria-pressed',String(!s.hidden));
     section.querySelector('.key').append(button);
     const row=section.querySelector('tbody').insertRow();
     row.insertCell().innerHTML='<b style="color:'+color+'">'+s.id+'</b><br><small>'+s.name+'</small>';
