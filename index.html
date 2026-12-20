@@ -184,10 +184,58 @@ body.draw #indEye{left:calc(env(safe-area-inset-left,0px) + 54px)}
 .msrow small{display:block;font-size:10px}
 .mshead{gap:4px;padding:1px 4px;font-size:11px}
 }
+/* Keep price data and navigation outside the plot. */
+body{--header:78px;background:#0b1018;padding-top:calc(env(safe-area-inset-top,0px) + var(--header));--mute:#a0aec0;--line:#283343}
+#chart{border-top:1px solid #253142}
+#hud{display:flex;align-items:center;right:calc(env(safe-area-inset-right,0px) + 253px);height:32px;gap:8px;font-variant-numeric:tabular-nums}
+#nm{overflow:hidden;text-overflow:ellipsis;min-width:0}
+#px,#htf,#fx{margin:0}
+#htf,#fx,#tbar{background:#121b28;border-color:#2a384b}
+#htf,#fx{min-height:30px}
+#ohlc{position:fixed;top:calc(env(safe-area-inset-top,0px) + 47px);left:calc(env(safe-area-inset-left,0px) + 58px);right:10px;height:24px;display:flex;gap:16px;align-items:center;white-space:nowrap;color:#a2b3c9;font:12px system-ui;font-variant-numeric:tabular-nums;overflow-x:auto;scrollbar-width:none}
+#ohlc b{color:#dbe5f1;font-weight:500}
+#emptyChart{position:absolute;z-index:5;top:35%;left:18%;right:18%;text-align:center;color:#bdcbe0;pointer-events:none}
+#db{top:calc(env(safe-area-inset-top,0px) + var(--header) + 6px)}
+#indEye,#dt{top:calc(env(safe-area-inset-top,0px) + var(--header) + 52px)}
+#dt{max-height:calc(100dvh - var(--header) - 62px);overflow-y:auto;scrollbar-width:none}
+#dt button{flex:none}
+.leg .it{background:rgba(11,16,24,.78);gap:5px;max-width:100%}
+.leg .nm{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:25px}
+.leg button{flex:none}
+.leg .v{font-weight:500}
+.msrow{font-size:13px}
+#structure{background:#0d141e}
+@media(max-width:800px){
+ body{--header:105px}
+ #hud{right:8px;gap:5px}
+ #px{font-size:16px}
+ #tbar{top:calc(env(safe-area-inset-top,0px) + 44px)}
+ #ohlc{top:calc(env(safe-area-inset-top,0px) + 78px);left:10px;gap:9px;font-size:11px}
+ #ohlc time{position:fixed;left:calc(env(safe-area-inset-left,0px) + 10px);top:calc(env(safe-area-inset-top,0px) + 44px);width:calc(100vw - 245px);white-space:normal;line-height:15px;display:flex;align-items:center;height:32px}
+ #ohlc{font-size:clamp(10px,2.8vw,12px);gap:7px}
+ .leg .it{gap:3px;font-size:11px}
+ .msrow{font-size:11px}
+}
+@media(max-width:520px){
+ .leg .it{width:100%}
+ .leg .it .v{font-size:10px}
+ .leg .it .v:empty{display:none}
+ .leg .it{flex-wrap:wrap;width:fit-content}
+ .leg .it .nm{max-width:90px}
+ .leg .it button{padding:0 2px}
+ .leg .it:not(:hover) button{display:none}
+ .leg .it:focus-within button{display:block}
+ @media(hover:none){.leg .it:not(:hover) button{display:block}.leg .it .v{display:none}.leg .it .nm{max-width:122px}}
+ .leg .it .nm{flex:auto}
+ #hud{font-size:13px}
+ #msStatus{font-size:10px}
+}
+@media(max-width:365px){#chg{display:none}}
 </style>
 </head>
 <body>
-<main id="chart"></main>
+<div id="ohlc" aria-label="Candle date, open, high, low, close and change"></div>
+<main id="chart"><div id="emptyChart" hidden></div></main>
 <section id="structure" hidden>
   <div class="mshead"><strong>Structure</strong><span id="msStatus"></span><button id="msSettings" aria-label="Market structure settings">⚙</button><button id="msClose" aria-label="Close market structure">×</button></div>
   <canvas id="msRibbon" aria-label="Historical market structure by timeframe"></canvas>
@@ -332,7 +380,7 @@ const LABEL = (p, t) => { const x = new Date(t * 1000);
   return p === 'month' ? MON[x.getUTCMonth()] : p === 'quarter' ? 'Q' + (Math.floor(x.getUTCMonth() / 3) + 1) + ' ' + x.getUTCFullYear() : p === 'year' ? String(x.getUTCFullYear()) : ''; };
 const key = (id, tf) => tf === '1H' ? id : id + '|' + tf;
 
-let cur = localStorage.getItem('cur') || 'NDX', tf = localStorage.getItem('tf') || '1H', ct = localStorage.getItem('ct') || 'candle';
+let cur = localStorage.getItem('cur') || (localStorage.getItem(WK)?'NDX':'BTC'), tf = localStorage.getItem('tf') || '1H', ct = localStorage.getItem('ct') || 'candle';
 if (!SYMS.some(s => s.id === cur)) cur = SYMS[0].id;
 if (!TFS.includes(tf)) tf = '1H';
 let order = []; try { order = JSON.parse(localStorage.getItem('order') || '[]') || []; } catch (e) {}
@@ -434,10 +482,10 @@ async function fetchCoinbase(code, from, g, prog, until) {   // until: optional 
 async function fetchYahoo(code, from, iv) {
   const w = localStorage.getItem(WK);
   if (!w) throw new Error('set Worker URL first');
-  const r = await fetch(`${w}?symbol=${encodeURIComponent(code)}&p1=${from}&p2=${Math.floor(Date.now() / 1000)}&i=${iv}`);
+  const r = await fetch(`${w}?symbol=${encodeURIComponent(code)}&p1=${from}&p2=${Math.floor(Date.now() / 1000)}&i=${iv}`,{signal:AbortSignal.timeout(25000)});
   if (!r.ok) throw new Error('Worker ' + r.status);
   const res = (await r.json())?.chart?.result?.[0];
-  if (!res || !res.timestamp) return [];
+  if (!res?.timestamp?.length) throw Error('No price history returned for '+code);
   const q = res.indicators.quote[0];
   return res.timestamp
     .map((t, i) => ({t: iv === '1d' ? Math.floor(t / 86400) * 86400 : t, o: q.open[i], h: q.high[i], l: q.low[i], c: q.close[i], v: q.volume[i] || 0}))
@@ -547,7 +595,12 @@ async function derive(id, src, prevLast) {
 }
 const deriveAll = async id => { for (const src of Object.keys(BASES)) if (await getMeta(key(id, src))) await derive(id, src, null); };
 async function sync(s) {
-  for (const tf of Object.keys(BASES)) { const prev = await syncBase(s, tf); await derive(s.id, tf, prev); }
+  const failures=[];
+  for (const frame of Object.keys(BASES)) {
+    try {const prev=await syncBase(s,frame); await derive(s.id,frame,prev);}
+    catch(e){failures.push(frame+' '+e.message)}
+  }
+  if(failures.length)throw Error(failures.join(', '));
 }
 
 /* ---------- Chart ---------- */
@@ -555,10 +608,10 @@ const el = $('chart');
 const LC = LightweightCharts;
 const chart = LC.createChart(el, {
   autoSize: true,
-  layout: {background: {color: '#000000'}, textColor: '#7f8b99', attributionLogo: false,   // credit is shown in Settings instead
+  layout: {background: {color: '#000000'}, textColor: '#a4b2c4', fontSize:12, attributionLogo: false,   // credit is shown in Settings instead
     panes: {separatorColor: '#23272d', separatorHoverColor: 'rgba(255,180,0,.25)', enableResize: true}},
-  grid: {vertLines: {visible: false}, horzLines: {visible: false}},   // no horizontal grid lines
-  crosshair: {mode: LC.CrosshairMode.Normal},                        // follow the pointer, don't snap to open/close
+  grid: {vertLines: {visible: false}, horzLines: {color:'rgba(139,163,193,.095)'}},
+  crosshair: {mode: LC.CrosshairMode.Normal,vertLine:{color:'#8696ac',labelBackgroundColor:'#34455c'},horzLine:{color:'#8696ac',labelBackgroundColor:'#34455c'}},                        // follow the pointer, don't snap to open/close
   rightPriceScale: {borderColor: '#23272d', autoScale: true, scaleMargins: {top: 0.08, bottom: 0.08}, minimumWidth: 64},
   leftPriceScale: {borderColor: '#23272d', visible: false, minimumWidth: 48},
   timeScale: {borderColor: '#23272d', timeVisible: true, secondsVisible: false},
@@ -581,13 +634,13 @@ function scaleW(side) {
   return SW[side];
 }
 // Chart colours (candles, line chart, background); synced between devices like other settings
-const CS_DEF = {up: '#00d5a0', down: '#ff4d5e', border: false, bUp: '#00d5a0', bDown: '#ff4d5e', wick: true, wUp: '#00d5a0', wDown: '#ff4d5e', line: '#ffb400', bg: '#000000'};
+const CS_DEF = {up: '#00d5a0', down: '#ff4d5e', border: false, bUp: '#00d5a0', bDown: '#ff4d5e', wick: true, wUp: '#00d5a0', wDown: '#ff4d5e', line: '#ffb400', bg: '#0b1018', grid:true};
 let CS = {...CS_DEF}; try { CS = {...CS_DEF, ...JSON.parse(localStorage.getItem('chartStyle') || '{}')}; } catch (e) {}
 function applyChartStyle() {
   candle.applyOptions({upColor: CS.up, downColor: CS.down, borderVisible: !!CS.border, borderUpColor: CS.bUp, borderDownColor: CS.bDown,
     wickVisible: CS.wick !== false, wickUpColor: CS.wUp, wickDownColor: CS.wDown});
   line.applyOptions({color: CS.line});
-  chart.applyOptions({layout: {background: {color: CS.bg}}});
+  chart.applyOptions({layout: {background: {color: CS.bg}},grid:{horzLines:{visible:CS.grid!==false}}});
 }
 applyChartStyle();
 function openChartSet() {
@@ -597,7 +650,7 @@ function openChartSet() {
       Candles: [['up', 'Body', 'row', {ctl: [['up', 'col'], ['down', 'col']]}],
         ['border', 'Borders', 'row', {chk: 'border', ctl: [['bUp', 'col'], ['bDown', 'col']]}],
         ['wick', 'Wick', 'row', {chk: 'wick', ctl: [['wUp', 'col'], ['wDown', 'col']]}]],
-      Chart: [['line', 'Line chart', 'col'], ['bg', 'Background', 'col']],
+      Chart: [['line', 'Line chart', 'col'], ['bg', 'Background', 'col'], ['grid','Subtle horizontal grid','chk']],
     },
     hint: 'First colour = rising candle, second = falling candle. Each colour picker has an opacity slider.',
     apply: () => { setSetting('chartStyle', JSON.stringify(CS)); applyChartStyle(); dirty = true; },
@@ -669,7 +722,7 @@ function fibPrice(d, f) {
 }
 const dashOf = (st, lw) => st === 'dash' ? [lw * 4, lw * 3] : st === 'dot' ? [0.1, lw * 2.5 + 1] : [];
 const uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
-const fmt = v => v.toLocaleString(undefined, {maximumFractionDigits: Math.abs(v) < 10 ? 4 : 2});
+const fmt = v => Number(v).toLocaleString(undefined, {maximumFractionDigits: Math.abs(v) < 10 ? 4 : 2});
 const mine = () => DR[cur] || [];
 function saveDR() { localStorage.setItem('drawings', JSON.stringify(DR)); dirty = true; schedBk(); }
 function add(d) {
@@ -870,7 +923,7 @@ function hit(p, tol) {
 
 function render() {
   const w = el.clientWidth, h = el.clientHeight, r = window.devicePixelRatio || 1;
-  if (cv.width !== w * r || cv.height !== h * r) { cv.width = w * r; cv.height = h * r; cv.style.width = w + 'px'; cv.style.height = h + 'px'; }
+  if (cv.width !== Math.round(w*r) || cv.height !== Math.round(h*r)) { cv.width = Math.round(w*r); cv.height = Math.round(h*r); cv.style.width = w + 'px'; cv.style.height = h + 'px'; }
   const c = ctx;
   c.setTransform(r, 0, 0, r, 0, 0); c.clearRect(0, 0, w, h);
 
@@ -881,13 +934,13 @@ function render() {
   const {pw, ph, ox, fh} = GM;
   c.translate(ox, 0);
   c.save(); c.beginPath(); c.rect(0, 0, pw, fh); c.clip();   // period dividers run through every pane
-  c.strokeStyle = 'rgba(132,151,171,.4)'; c.lineWidth = 1; c.setLineDash([3, 4]); c.fillStyle = '#8497ab'; c.font = '11px system-ui';
+  c.strokeStyle = 'rgba(144,165,190,.23)'; c.lineWidth = 1; c.setLineDash([3, 4]); c.fillStyle = '#8497ab'; c.font = '11px system-ui';
   const bx = [];
   for (const b of bounds) {
     const x = chart.timeScale().timeToCoordinate(b.time);
     if (x != null && x >= 0 && x <= pw) bx.push([x, b.label]);
   }
-  if (bx.length <= pw / 8) for (const [x, label] of bx) {   // zoomed far out they would run together into a grey wash: leave them out
+  if (bx.length <= pw / 30) for (const [x, label] of bx) {   // zoomed far out they would run together into a grey wash: leave them out
     c.beginPath(); c.moveTo(Math.round(x) + .5, 0); c.lineTo(Math.round(x) + .5, fh); c.stroke();
     if (label) c.fillText(label, x + 4, ph - 6);
   }
@@ -1356,12 +1409,16 @@ function zoomLimit() {
   chart.applyOptions({timeScale: {minBarSpacing: Math.min(0.5, w / Math.min(MAX_VIS, Math.max(1, T.length + 10)))}});
 }
 window.addEventListener('resize', () => { try { zoomLimit(); } catch (e) {} });
+let viewVersion=0, indicatorVersion=0;
 async function show() {
+  const version=++viewVersion, frame=tf, symbol=cur;
+  ++indicatorVersion; ++msToken;
   localStorage.setItem('cur', cur); localStorage.setItem('tf', tf);
   marks();
   const s = SYMS.find(x => x.id === cur), k = key(cur, tf), intra = INTRA.includes(tf);
-  if (SRC[tf] && !(await getMeta(k)) && (await getMeta(key(cur, SRC[tf])))) await derive(cur, SRC[tf], null);   // one-time build
-  const bars = await getBars(k), m = await getMeta(k);
+  if (SRC[frame] && !(await getMeta(k)) && (await getMeta(key(symbol, SRC[frame])))) await derive(symbol, SRC[frame], null);   // one-time build
+  const [bars,m] = await Promise.all([getBars(k),getMeta(k)]);
+  if(version!==viewVersion || symbol!==cur || frame!==tf)return;
   chart.applyOptions({timeScale: {timeVisible: intra}});
   const data = bars.map(b => ({time: intra ? b.t - TZ : b.t, open: b.o, high: b.h, low: b.l, close: b.c}));
   const useLine = ct === 'line';
@@ -1373,24 +1430,28 @@ async function show() {
   line.setData(useLine ? data.map(d => ({time: d.time, value: d.close})) : []);
   T = bars.map(b => b.t); BARS = bars; G = GS[tf]; draft = null; drag = null;
   zoomLimit();
-  barCache.clear(); buildInd(); indData();
+  barCache = new Map(); buildInd(); indData();
   msLoad().catch(reportErr);
   if (!mine().some(d => d.id === sel)) sel = null;
   const kf = KEY[PERIOD[tf]];
   bounds = [];
   data.forEach((d, i) => { if (i && kf(d.time) !== kf(data[i - 1].time)) bounds.push({time: d.time, label: LABEL(PERIOD[tf], d.time)}); });
   $('nm').textContent = s.name;
+  $('nm').title=s.name;
+  $('emptyChart').hidden=!!bars.length;
+  $('emptyChart').textContent=bars.length?'':s.name+' · '+frame+' — '+(s.src==='y'&&!localStorage.getItem(WK)?'Set the Worker URL in Settings, then refresh.':'No cached prices. Open the menu and tap Refresh.');
+  readCandle();
   if (bars.length) {
     const a = bars[bars.length - 1], p = bars[bars.length - 2] || a, d = (a.c / p.c - 1) * 100;
     $('px').textContent = a.c.toLocaleString(undefined, {maximumFractionDigits: 2});
     $('chg').textContent = (d >= 0 ? '+' : '') + d.toFixed(2) + '%';
     $('chg').className = d >= 0 ? 'up' : 'dn';
     const f = {dateStyle: 'short', timeStyle: 'short'};
-    $('sync').textContent = 'Last bar ' + new Date(a.t * 1000).toLocaleString([], f) + ' | synced ' + new Date(m.sync).toLocaleString([], f);
+    $('sync').textContent = 'Last bar ' + new Date(a.t * 1000).toLocaleString([], f) + ' | synced ' + (m?.sync?new Date(m.sync).toLocaleString([], f):'unknown');
     chart.timeScale().setVisibleLogicalRange({from: Math.max(0, bars.length - 160), to: bars.length + 5});
   } else {
     $('px').textContent = ''; $('chg').textContent = '';
-    $('sync').textContent = 'No data for this timeframe yet. Tap Refresh all.';
+    $('sync').textContent = 'No data for this timeframe yet. Tap Refresh.';
   }
   ps().applyOptions({autoScale: true});
   dirty = true;
@@ -1420,7 +1481,7 @@ function sma(x, n) {
 function ema(x, n, a = 2 / (n + 1)) {
   const o = Array(x.length).fill(null); let prev = null, s = 0, c = 0;
   for (let i = 0; i < x.length; i++) {
-    const v = x[i]; if (v == null) continue;
+    const v = x[i]; if (v == null) {prev=null;s=0;c=0;continue;}
     if (prev == null) { s += v; if (++c === n) o[i] = prev = s / n; }   // seeded with an SMA
     else o[i] = prev = a * v + (1 - a) * prev;
   }
@@ -1466,7 +1527,7 @@ const hexA = (c, a) => { const p = parseColor(c); return p ? 'rgba(' + p.r + ','
 // Indicator timeframe: compute on that timeframe's bars, then map onto the chart's bars
 // (each chart bar takes the latest value available by the end of that bar).
 // Calculation context x = {bars, tf, sym, cache}: the live chart uses BARS / tf / cur; analysis runs any symbol and timeframe.
-const barCache = new Map();
+let barCache = new Map();
 const liveCtx = () => ({bars: BARS, tf, sym: cur, cache: barCache});
 async function barsOf(x, t) {
   const k = key(x.sym, t);
@@ -1476,11 +1537,12 @@ async function barsOf(x, t) {
   }
   return x.cache.get(k);
 }
-function alignTo(src, vals, dst) {
+function alignTo(src, vals, dst, sourceFrame, chartFrame, cutoff) {
   const out = Array(dst.length).fill(null); let j = -1;
   for (let i = 0; i < dst.length; i++) {
-    const end = i + 1 < dst.length ? dst[i + 1].t : Infinity;
-    while (j + 1 < src.length && src[j + 1].t < end) j++;
+    // Never use a future close or extend a bar through a market holiday.
+    const end = Math.min(structureEnd(dst[i].t,chartFrame),cutoff);
+    while (j + 1 < src.length && structureEnd(src[j+1].t,sourceFrame)<=end) j++;
     out[i] = j >= 0 ? vals[j] : null;
   }
   return out;
@@ -1489,7 +1551,9 @@ async function onTf(x, sel, fn) {
   const t = !sel || sel === 'chart' ? x.tf : sel, b = t === x.tf ? x.bars : await barsOf(x, t);
   const r = fn(b);
   if (t === x.tf) return r;
-  const o = {}; for (const id in r) o[id] = r[id] ? alignTo(b, r[id], x.bars) : null;
+  const meta=await getMeta(key(x.sym,SRC[t]||t));
+  const cutoff=Math.min(Date.now(),meta?.sync||0)/1000;
+  const o = {}; for (const id in r) o[id] = r[id] ? alignTo(b, r[id], x.bars,t,x.tf,cutoff) : null;
   return o;
 }
 
@@ -1719,7 +1783,7 @@ function paintTD(c, D, o) {
 ITYPES.td = {
   long: 'TD Sequential (9-13)', overlay: true,
   def: {on: true, sLen: 9, sLook: 4, cLen: 13, cLook: 2, flip: false, qual: true,
-    setup: 'all', cd: 'all', perf: true, tdst: true, risk: false,
+    setup: '9', cd: '13', perf: true, tdst: true, risk: false,
     c_bs: '#00d5a0', c_ss: '#ff4d5e', c_bc: '#00e5ff', c_sc: '#ff9800'},
   name: c => 'TD Seq' + (IDATA.td && IDATA.td.sum ? ' · ' + IDATA.td.sum : ''),
   plots: () => [],
@@ -1880,9 +1944,15 @@ function toggleIndicators() {
   eye.setAttribute('aria-pressed', String(priceOnly));
   eye.title = priceOnly ? 'Show indicators' : 'Hide all indicators';
   eye.setAttribute('aria-label', eye.title);
-  msLoad().catch(reportErr);
-  applyInd().catch(reportErr);
-  if (range) chart.timeScale().setVisibleLogicalRange(range);
+  const ready=Promise.all([msLoad(),applyInd()]).catch(reportErr);
+  if (range) {
+    const version=viewVersion,hidden=priceOnly;
+    chart.timeScale().setVisibleLogicalRange(range);
+    // Axis widths settle after the series and left scale are rebuilt.
+    ready.then(()=>requestAnimationFrame(()=>requestAnimationFrame(()=>{
+      if(version===viewVersion && priceOnly===hidden)chart.timeScale().setVisibleLogicalRange(range);
+    })));
+  }
 }
 $('indEye').onclick = toggleIndicators;
 function buildInd() {
@@ -1915,11 +1985,11 @@ function putData(s, arr, cols) {   // cols: optional per-bar colours (histograms
   s.setData(d); LAST.set(s, d.length ? d[d.length - 1].value : null);
 }
 async function indData() {
-  const mine = BARS, x = liveCtx();
+  const version=++indicatorVersion, mine = BARS, x = liveCtx();
   for (const k in RT) {
     let d = {};
     try { d = await ITYPES[k].calc(INS[k], x); } catch (e) { console.error('indicator ' + k, e); }
-    if (BARS !== mine || !RT[k]) return;   // the chart changed meanwhile
+    if (version!==indicatorVersion || BARS !== mine || !RT[k]) return;   // the chart changed meanwhile
     IDATA[k] = d;
     for (const id in RT[k].s) putData(RT[k].s[id], d[id], d[id + '_c']);
   }
@@ -1981,17 +2051,30 @@ function placeLegends() {
     const r = R[L.pi]; if (!r) return;
     L.box.style.display = r.h < 30 ? 'none' : '';   // pane shrunk by full window
     L.box.style.left = Math.max(left + 6, L.pi === 0 || drawOpen || r.top < 40 ? 56 : 6) + 'px';   // clear of the menu and drawing buttons at the top left
-    L.box.style.top = Math.max(r.top + 4, r.top < 40 ? 46 : 0) + 'px';   // a pane at the very top (price chart, or full window) starts below the symbol line
+    L.box.style.top = (r.top+4)+'px';
+    L.box.style.maxWidth=Math.max(140,el.clientWidth-parseFloat(L.box.style.left)-scaleW('right')-4)+'px';
   });
 }
 function legVals(param) {
-  const live = param && param.time && param.seriesData;
+  const live = param && param.time!=null && param.seriesData;
   for (const L of LEG) for (const i of L.items) for (const {s, span} of i.vals) {
     const d = live ? param.seriesData.get(s) : null, v = d && d.value != null ? d.value : live ? null : LAST.get(s);
     span.textContent = v == null || !isFinite(v) ? '' : ITYPES[i.k].overlay ? fmt(v) : v.toFixed(2);
   }
 }
-chart.subscribeCrosshairMove(legVals);
+function readCandle(param){
+  const i=param?.logical==null?BARS.length-1:Math.round(param.logical);
+  const b=BARS[i]||BARS.at(-1);
+  const box=$('ohlc');
+  if(b && box.candle===b)return;
+  box.candle=b;
+  if(!b){box.replaceChildren();return}
+  const stamp=new Date(b.t*1000).toISOString().slice(0,INTRA.includes(tf)?16:10).replace('T',' ');
+  const change=b.o?100*(b.c/b.o-1):0;
+  box.innerHTML='<time>'+stamp+' UTC</time>'+['o','h','l','c'].map(k=>'<span>'+k.toUpperCase()+' <b>'+fmt(b[k])+'</b></span>').join('')+
+    '<strong class="'+(change>=0?'up':'dn')+'">'+(change>0?'+':'')+change.toFixed(2)+'%</strong>';
+}
+chart.subscribeCrosshairMove(p=>{legVals(p);readCandle(p)});
 
 // Keltner background between the bands, drawn on the overlay canvas
 function fillBand(c, up, lo, col) {
@@ -2063,7 +2146,16 @@ function structureEnd(t,frame){
   const d=new Date(t*1000);
   return Date.UTC(d.getUTCFullYear(),d.getUTCMonth()+1,1)/1000;
 }
-const ms={on:false,frames:['4H','1D','3D'],depth:3,labels:false,...JSON.parse(localStorage.getItem('structureV1')||'{}')};
+const ms={on:false,frames:['4H','1D','3D'],depth:3,labels:false};
+try {
+  const saved=JSON.parse(localStorage.getItem('structureV1'));
+  if(saved && Array.isArray(saved.frames)){
+    const frames=TFS.filter(t=>saved.frames.includes(t));
+    if(frames.length)ms.frames=frames;
+    if(Number.isInteger(saved.depth)&&saved.depth>=1&&saved.depth<=10)ms.depth=saved.depth;
+    ms.labels=!!saved.labels;ms.on=!!saved.on;
+  }
+} catch {}
 const msColors={Waiting:'#414955',Bullish:'#00d5a0',Bearish:'#ff5267',Mixed:'#ffb400'};
 let msRows=[],msToken=0,msIndex=null,msLabels=[];
 function msSave(){
@@ -2080,7 +2172,7 @@ async function msLoad(){
   const frames=new Set(ms.frames);
   if(ms.labels)frames.add(frame);
   const items=await Promise.all([...frames].map(async f=>{
-    const source=frame===f?bars:await getBars(key(symbol,f));
+    const source=frame===f?bars:await barsOf({sym:symbol,cache:barCache},f);
     const meta=await getMeta(key(symbol,SRC[f]||f));
     const cutoff=Math.min(Date.now(),meta?.sync||0)/1000;
     const history=structureHistory(source,f,ms.depth,cutoff);
@@ -2292,20 +2384,20 @@ function placePaneBtns() {   // full-window icon at the top right of each indica
     const r = R[i], on = i > 0 && r && r.h >= 30;   // the price chart uses the button next to the range buttons
     b.style.display = on ? '' : 'none';
     if (!on) return;
-    b.style.right = right + 'px'; b.style.top = r0.top + Math.max(r.top + 4, r.top < 40 ? 46 : 0) + 'px';   // below the top bar when the pane is at the top
+    b.style.right = right + 'px'; b.style.top = r0.top + Math.max(r.top + 4, 0) + 'px';   // below the top bar when the pane is at the top
     b.innerHTML = maxPane === i ? ICON_RES : ICON_MAX;
     b.title = maxPane === i ? 'Restore (or double-click)' : 'Full window (or double-click the pane)';
   });
   maxBtn.innerHTML = maxPane != null ? ICON_RES : ICON_MAX;
   maxBtn.title = maxPane != null ? 'Restore (or double-click)' : 'Full window (or double-click the chart)';
 }
-document.body.append(tbar);   // top right, on the symbol line, just left of the price scale
-function placeTbar() {   // keep it just left of the price scale
+document.body.append(tbar);   // in the fixed header
+function placeTbar() {
   const r = el.getBoundingClientRect();
-  tbar.style.right = Math.max(4, window.innerWidth - r.right + scaleW('right') + 8) + 'px';
+  tbar.style.right = Math.max(8, window.innerWidth - r.right + 8) + 'px';
 }
 async function setRange(t, days) {
-  if (tf !== t) { tf = t; await show(); }
+  if (tf !== t) { const symbol=cur; tf = t; await show(); if(tf!==t||cur!==symbol)return; }
   const n = BARS.length; if (!n) return;
   const start = BARS[n - 1].t - days * 86400;
   let i = BARS.findIndex(b => b.t > start); if (i < 0) i = 0;
@@ -2399,7 +2491,7 @@ if (localStorage.getItem('log0') === '1') ps().applyOptions({mode: LOGM()});
    td_setup / td_countdown (signed counts: + = sell sequence in a rising market, - = buy sequence in a falling market),
    td_perfect (1 = perfected setup), td_tdst_res / td_tdst_sup (active TDST levels). */
 const ANA_SKIP = /^(c_|s_)|^(on|hide|vals|pane|tfs|fill|setup|cd|perf|tdst|risk)$/;   // display-only settings
-const anaHash = () => JSON.stringify(IKEYS.map(k => [k, Object.keys(INS[k]).filter(x => !ANA_SKIP.test(x)).sort().map(x => [x, INS[k][x]])]));
+const anaHash = () => 'closed-v2:'+JSON.stringify(IKEYS.map(k => [k, Object.keys(INS[k]).filter(x => !ANA_SKIP.test(x)).sort().map(x => [x, INS[k][x]])]));
 function tdColumns(d, n) {
   const st = Array(n).fill(0), cd = Array(n).fill(0), pf = Array(n).fill(0), res = Array(n).fill(null), sup = Array(n).fill(null);
   for (let i = 0; i < n; i++) {
@@ -2412,10 +2504,10 @@ function tdColumns(d, n) {
 }
 // tail = only rewrite recent bars when settings are unchanged (older values never change: all indicators look backwards).
 // 45 days are always rewritten because a weekly or monthly indicator timeframe updates every bar of its forming period.
-async function computeAnalysis(sym, tail) {
+async function computeAnalysis(sym, tail, frames=TFS) {
   const hash = anaHash();
   let rowsWritten = 0;
-  for (const t of TFS) {
+  for (const t of frames) {
     const k = key(sym, t);
     if (SRC[t] && !(await getMeta(k)) && (await getMeta(key(sym, SRC[t])))) await derive(sym, SRC[t], null);
     const bars = await getBars(k);
@@ -2606,7 +2698,7 @@ async function exportCSV() {
   say('Preparing CSV...');
   const series = [], colSet = new Set();
   for (const sym of syms) for (const t of tfs) {
-    const k = key(sym, t), am = await getMeta('ana|' + k);
+    const k = key(sym, t), am = await currentAnalysis(sym,t);
     if (!am) continue;
     (am.cols || []).forEach(c => colSet.add(c));
     series.push({sym, t, k});
@@ -2851,8 +2943,16 @@ const anaPart = (tf, t) => { const y = new Date(t * 1000).getUTCFullYear(); retu
 const csvHead = cols => 'symbol,timeframe,time_utc,unix,open,high,low,close,volume' + (cols.length ? ',' + cols.join(',') : '');
 const csvRow = (sym, tf, b, a, cols) => [sym, tf, new Date(b.t * 1000).toISOString().slice(0, 16).replace('T', ' '), b.t, b.o, b.h, b.l, b.c, b.v,
   ...cols.map(c => a[c] == null ? '' : a[c])].join(',');
+async function currentAnalysis(sym,frame){
+  const k=key(sym,frame);
+  const [am,prices]=await Promise.all([getMeta('ana|'+k),getMeta(k)]);
+  if(!prices)return null;
+  if(am?.hash===anaHash() && am.at>=prices.sync)return am;
+  await computeAnalysis(sym,false,[frame]);
+  return getMeta('ana|'+k);
+}
 async function analysisFiles(sym, tf) {   // Map period -> CSV lines, or null when no indicator values are stored
-  const k = key(sym, tf), am = await getMeta('ana|' + k);
+  const k = key(sym, tf), am = await currentAnalysis(sym,tf);
   if (!am || !am.cols) return null;
   const cols = am.cols, ana = new Map((await getRows('ana', k)).map(a => [a.t, a])), parts = new Map();
   for (const b of await getBars(k)) {
@@ -3021,6 +3121,7 @@ document.addEventListener('pointerdown', e => {
   if (e.target.closest('#chart')) { e.stopPropagation(); e.preventDefault(); }
 }, true);
 document.addEventListener('keydown', e => {
+  if ($('msDialog').open) return;
   if (e.altKey && !e.metaKey && !e.ctrlKey && (e.code === 'KeyG' || e.key.toLowerCase() === 'g')) { e.preventDefault(); openGoto(); return; }   // Go to date
   if (e.metaKey || e.ctrlKey || e.altKey) return;
   if (e.target.closest && e.target.closest('input, select, textarea') && e.key !== 'Escape') return;   // typing in a settings field

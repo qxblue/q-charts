@@ -5,15 +5,15 @@
 <title>Compare assets · Charts</title>
 <style>
 *{box-sizing:border-box}
-body{margin:auto;max-width:1180px;padding:24px 4%;background:#000;color:#e3e8ef;font:14px/1.5 system-ui;color-scheme:dark}
+body{margin:auto;max-width:1180px;padding:24px 4%;background:#0b1018;color:#e3e8ef;font:14px/1.5 system-ui;color-scheme:dark}
 a{color:#ffb400;text-decoration:none}
 h1{font-size:clamp(24px,4vw,34px);letter-spacing:-.04em;margin:12px 0}
 nav,header,.row{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
-button,input,select{background:#101318;border:1px solid #293039;border-radius:7px;padding:8px;color:inherit;font:inherit;min-width:0}
+button,input,select{background:#151e2b;border:1px solid #293039;border-radius:7px;padding:8px;color:inherit;font:inherit;min-width:0}
 button,select{cursor:pointer}
 button:hover,select:hover{border-color:#ffb400}
 button[aria-pressed=true]{background:#ffb400;color:black;font-weight:600}
-section{margin:18px 0;background:#090b0e;border:1px solid #23272d;border-radius:12px;padding:14px}
+section{margin:18px 0;background:#0e151f;border:1px solid #23272d;border-radius:12px;padding:14px}
 header{justify-content:space-between}
 canvas{display:block;width:100%;height:clamp(290px,44vh,540px);touch-action:pan-y}
 .row{border-top:1px solid #23272d;padding:12px 0}
@@ -35,7 +35,7 @@ input{width:100%;font-size:13px;padding:6px}
 @media(max-width:780px){.dates{grid-column:1/-1}.dates select{grid-column:auto}}
 
 #summary:not([hidden]),#legend{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:8px;margin:12px 0}
-#summary>div,#legend button{background:#10141a;border:1px solid #252c35;border-radius:9px;padding:10px 14px;color:#b3c0cf;font-size:13px;text-align:left;font-weight:500}
+#summary>div,#legend button{background:#151e2b;border:1px solid #252c35;border-radius:9px;padding:10px 14px;color:#b3c0cf;font-size:13px;text-align:left;font-weight:500}
 #summary b,#legend b{display:block;color:var(--color,#f3f6fb);font-size:21px;font-variant-numeric:tabular-nums}
 #legend button{border-left:3px solid var(--color)}
 #legend button:hover{background:#192029}
@@ -61,6 +61,13 @@ canvas{height:320px}
 #legend b{font-size:clamp(11px,3.55vw,17px);white-space:nowrap;letter-spacing:-.03em}
 select,button{font-size:12px}
 }
+#legend button{font-variant-numeric:tabular-nums}
+#legend small{display:block;min-height:3em}
+#legend button[aria-pressed=false]{opacity:.7}
+#cursor{min-height:3em}
+#legend span{line-height:1.35}
+@media(min-width:950px){#cursor{min-height:1.6em}}
+@media(max-width:600px){header strong{width:auto}#legend small{min-height:3em}}
 </style>
 <a href="index.html">← Charts</a>
 <h1>Compare assets</h1>
@@ -76,13 +83,14 @@ select,button{font-size:12px}
 <button>All stocks</button>
 </nav>
 <section>
-<header><strong>Return since start</strong>
+<header><strong>Return since start</strong><button id="reloadPrices">Refresh prices</button>
 <select id="axis" aria-label="Time scale"><option>Days since start</option><option>Calendar dates</option><option>Period progress (%)</option></select>
 <select id="scale" aria-label="Price scale"><option>Linear</option><option>Log scale</option></select>
 </header>
 <div id="legend"></div>
 <canvas aria-label="Percentage returns for selected assets"></canvas>
 <div id="cursor"></div>
+<small id="feed"></small>
 <label><input id="marks" type="checkbox" checked> BTC events　■ Halving　▲ Top　▼ Bottom</label>
 <div id="error" role="status"></div>
 </section>
@@ -93,7 +101,7 @@ select,button{font-size:12px}
 <button id="add">+ Add asset or period</button>
 </details>
 <p>Log scale gives equal space to equal price multiples. Each line starts at 0% on its first available trading day. Period progress stretches each line to the same width. Bitcoin cycles run from halving day to the day before the next halving, or today for the current cycle.</p>
-<p>BTC tops and bottoms use Bitstamp intraday highs and lows (UTC). Returns use daily closes. The latest decline runs through today because the next bottom is unconfirmed.</p>
-<small>Daily USD prices from Bitstamp and Yahoo Finance. Today’s prices may change. Stocks, indices and gold futures use the Worker URL in <a href="index.html">Charts → Setup</a>.</small>
+<p>BTC turning dates use Bitstamp intraday highs and lows (UTC). Exchange prices can differ. Returns use daily closes. The latest decline runs through today because the next bottom is unconfirmed.</p>
+<small>Daily prices from Bitstamp, Coinbase and Yahoo Finance. For early Bitcoin cycles, the fallback uses archived Bitfinex closes. Missing trading days (3–9 Aug 2016) appear as a gap. Today’s prices may change. Stocks, indices and gold futures use the Worker URL in <a href="index.html">Charts → Setup</a>.</small>
 <script src="compare.js"></script>
 </html>
