@@ -14,7 +14,8 @@
 *{box-sizing:inherit}
 html,body{height:100%;margin:0;overflow:hidden}
 body{background:#000;color:var(--tx);font:15px/1.4 ui-rounded,"SF Pro Rounded",system-ui,sans-serif;padding:env(safe-area-inset-top,0px) env(safe-area-inset-right,0px) env(safe-area-inset-bottom,0px) env(safe-area-inset-left,0px)}
-#chart{position:relative;height:100%}
+/* Keep the library's pane resize handles (z-index 49/50) below external controls. */
+#chart{position:relative;isolation:isolate;height:100%}
 button{font:inherit;color:var(--tx);background:#000;border:1px solid var(--line);border-radius:8px;padding:8px 10px}
 button:active{background:var(--line)}
 button:disabled{opacity:.5}
@@ -424,7 +425,18 @@ async function putRows(store, s, rows, meta) {
     t.oncomplete = res; t.onerror = () => rej(t.error);
   });
 }
-const putBars = (s, bars, meta) => putRows('bars', s, bars, meta);
+function validBar(b){
+  return b && Number.isSafeInteger(b.t) && [b.o,b.h,b.l,b.c].every(Number.isFinite)
+    && b.h>=Math.max(b.o,b.c) && b.l<=Math.min(b.o,b.c)
+    && (b.v==null || (Number.isFinite(b.v) && b.v>=0));
+}
+function checkBars(bars,name){
+  if(!Array.isArray(bars) || !bars.every(validBar))throw Error('Invalid price history for '+name);
+}
+function putBars(s,bars,meta){
+  checkBars(bars,s);
+  return putRows('bars',s,bars,meta);
+}
 // Bars from a backup or file that are not stored yet. Stored bars are never replaced by a copy: a backup can hold a bar that
 // was still forming (or wrong) when it was saved, and the price source stays the authority for bars we already have.
 const onlyNew = async (s, bars) => { const have = new Set((await getBars(s)).map(b => b.t)); return bars.filter(b => !have.has(b.t)); };
@@ -433,17 +445,18 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
 /* ---------- Fetchers (return [{t,o,h,l,c,v}], t = unix seconds) ---------- */
 // Coinbase sometimes serves a broken candle (seen: 1 in 12 identical requests returned 13 Nov 2026 with 14 Nov's close).
 // Crypto trades around the clock, so each candle should open where the previous one closed: when a downloaded batch has a
-// join more than 2% off, ask again (up to 4 times) and keep the cleanest answer.
+// join more than 2% off, retry once and keep the cleanest answer.
 const badJoins = (rows, g) => { let n = 0; for (let i = 1; i < rows.length; i++) if (rows[i].t - rows[i - 1].t === g && Math.abs(rows[i].o / rows[i - 1].c - 1) > 0.02) n++; return n; };
 const isoT = t => new Date(t * 1000).toISOString();
 async function cbAgg(code, t, g) {   // rebuild one candle from finer candles: daily from 24 hourly, hourly from 12 five-minute
   const fg = g === 86400 ? 3600 : 300;
   const s = (await (await fetchRetry(`https://api.exchange.coinbase.com/products/${code}/candles?granularity=${fg}&start=${isoT(t)}&end=${isoT(t + g - fg)}`, 'Coinbase')).json())
     .filter(x => x[0] >= t && x[0] < t + g).sort((a, b) => a[0] - b[0]);
-  if (!s.length) return null;
+  if (s.length!==g/fg || s.some((row,i)=>row[0]!==t+i*fg)) return null;
   let h = -Infinity, l = Infinity, v = 0;
   for (const x of s) { h = Math.max(h, x[2]); l = Math.min(l, x[1]); v += x[5]; }
-  return {t, o: s[0][3], h, l, c: s[s.length - 1][4], v};
+  const bar={t, o: s[0][3], h, l, c: s[s.length - 1][4], v};
+  return validBar(bar)?bar:null;
 }
 async function fixJoins(code, seq, g) {   // seq: candles in time order; fixes them in place
   for (let i = 1, n = 0; i < seq.length && n < 40; i++) {
@@ -458,23 +471,31 @@ async function fixJoins(code, seq, g) {   // seq: candles in time order; fixes t
 async function fetchCoinbase(code, from, g, prog, until) {   // until: optional end time (default now)
   const out = [], now = until || Math.floor(Date.now() / 1000), long = now - from > 900 * g;
   let start = from, prev = null;
-  while (start < now) {
-    const end = Math.min(start + 299 * g, now);
+  while (start <= now) {
+    const end = Math.min(start + 299*g, now);
     const u = `https://api.exchange.coinbase.com/products/${code}/candles?granularity=${g}&start=${new Date(start * 1000).toISOString()}&end=${new Date(end * 1000).toISOString()}`;
     let best = null;
     for (let attempt = 0; attempt < 2; attempt++) {
-      const rows = (await (await fetchRetry(u, 'Coinbase')).json()).map(x => ({t: x[0], l: x[1], h: x[2], o: x[3], c: x[4], v: x[5]})).sort((a, b) => a.t - b.t);
+      // Coinbase may include trades before the requested page. Keep one valid candle per bucket.
+      const page=new Map();
+      for(const [t,l,h,o,c,v] of await (await fetchRetry(u,'Coinbase')).json()){
+        const bar={t,l,h,o,c,v};
+        if(t>=start && t<=end && t%g===0 && validBar(bar))page.set(t,bar);
+      }
+      const rows=[...page.values()].sort((a,b)=>a.t-b.t);
       const bad = badJoins(prev ? [prev, ...rows.filter(r => r.t > prev.t)] : rows, g);
-      if (!best || bad < best.bad) best = {rows, bad};
-      if (!bad) break;
+      if (!best || rows.length>best.rows.length || (rows.length===best.rows.length && bad<best.bad))best={rows,bad};
+      const missing=rows.length && (rows.at(-1).t-rows[0].t)/g+1>rows.length;
+      if (!bad && !missing && rows.length) break;
+      if(!rows.length && !prev && long)break; // before listing
       await sleep(600);
     }
     // Asking again can hit the same faulty server, so rebuild any candle that still fails the check from finer candles
     if (best.bad) await fixJoins(code, prev ? [prev, ...best.rows.filter(r => r.t > prev.t)] : best.rows, g);
     out.push(...best.rows);
     if (best.rows.length) prev = best.rows[best.rows.length - 1];
-    start = end;
-    if (prog) prog(start, out.length);
+    start = end+g;
+    if (prog) prog(Math.min(start,now), out.length);
     if (long) await sleep(130);   // long imports: stay under Coinbase's public rate limit
   }
   return out;
@@ -510,6 +531,7 @@ async function syncBase(s, tf, full, prog) {
   let from = full ? await fullFrom(s, tf, now) : has ? m.last - B.g * (tf === '1D' ? 3 : 24) : now - B.days[s.src] * 86400;
   from = Math.floor(from / B.g) * B.g;
   const bars = await (s.src === 'y' ? fetchYahoo(s.code, from, B.y) : fetchCoinbase(s.code, from, B.g, prog));
+  if (!bars.length)throw Error('No candles returned for '+s.id+' '+tf);
   if (full && s.src === 'c' && bars.length) localStorage.setItem((tf === '1H' ? 'cbFirstH_' : 'cbFirst_') + s.id, bars.reduce((x, b) => Math.min(x, b.t), Infinity));   // where Coinbase history starts
   const last = bars.reduce((x, b) => Math.max(x, b.t), has ? m.last : -Infinity);
   if (bars.length || !m || full) await putBars(k, bars, {...(m || {}), s: k, last: isFinite(last) ? last : 0, sync: Date.now(), ...(full ? {full: true} : {})});
@@ -586,8 +608,8 @@ async function derive(id, src, prevLast) {
     for (const b of rows) {
       if (b.t < starts[i]) continue;
       const bt = BUCKET[tf](b.t);
-      if (!c || c.t !== bt) { c = {t: bt, o: b.o, h: b.h, l: b.l, c: b.c, v: b.v}; out.push(c); }
-      else { c.h = Math.max(c.h, b.h); c.l = Math.min(c.l, b.l); c.c = b.c; c.v += b.v; }
+      if (!c || c.t !== bt) { c = {t: bt, o: b.o, h: b.h, l: b.l, c: b.c, v: b.v??0}; out.push(c); }
+      else { c.h = Math.max(c.h, b.h); c.l = Math.min(c.l, b.l); c.c = b.c; c.v += b.v??0; }
     }
     const k = key(id, tf), m = await getMeta(k);
     await putBars(k, out, {s: k, last: out.length ? out[out.length - 1].t : (m ? m.last : 0), sync: Date.now()});
@@ -609,7 +631,7 @@ const LC = LightweightCharts;
 const chart = LC.createChart(el, {
   autoSize: true,
   layout: {background: {color: '#000000'}, textColor: '#a4b2c4', fontSize:12, attributionLogo: false,   // credit is shown in Settings instead
-    panes: {separatorColor: '#23272d', separatorHoverColor: 'rgba(255,180,0,.25)', enableResize: true}},
+    panes: {separatorColor: '#23272d', separatorHoverColor: 'rgba(137,165,196,.16)', enableResize: true}},
   grid: {vertLines: {visible: false}, horzLines: {color:'rgba(139,163,193,.095)'}},
   crosshair: {mode: LC.CrosshairMode.Normal,vertLine:{color:'#8696ac',labelBackgroundColor:'#34455c'},horzLine:{color:'#8696ac',labelBackgroundColor:'#34455c'}},                        // follow the pointer, don't snap to open/close
   rightPriceScale: {borderColor: '#23272d', autoScale: true, scaleMargins: {top: 0.08, bottom: 0.08}, minimumWidth: 64},
@@ -658,7 +680,7 @@ function openChartSet() {
   });
 }
 let maxPane = null, maxSaved = null;   // full-window pane (index) and the proportions to go back to
-const endMaximizeLook = () => chart.applyOptions({layout: {panes: {separatorColor: '#23272d', separatorHoverColor: 'rgba(255,180,0,.25)', enableResize: true}}});
+const endMaximizeLook = () => chart.applyOptions({layout: {panes: {separatorColor: '#23272d', separatorHoverColor: 'rgba(137,165,196,.16)', enableResize: true}}});
 
 // Overlay canvas: period dividers + drawings
 const cv = document.createElement('canvas');
@@ -936,8 +958,15 @@ function render() {
   c.save(); c.beginPath(); c.rect(0, 0, pw, fh); c.clip();   // period dividers run through every pane
   c.strokeStyle = 'rgba(144,165,190,.23)'; c.lineWidth = 1; c.setLineDash([3, 4]); c.fillStyle = '#8497ab'; c.font = '11px system-ui';
   const bx = [];
-  for (const b of bounds) {
-    const x = chart.timeScale().timeToCoordinate(b.time);
+  // Use sorted bar indices to skip offscreen boundaries on long histories.
+  let lo=0,hi=bounds.length;
+  while(lo<hi){
+    const mid=(lo+hi)>>>1;
+    if(GM.x0+bounds[mid].index*GM.sp<0)lo=mid+1;else hi=mid;
+  }
+  for(let i=lo;i<bounds.length;i++){
+    const b=bounds[i],x=GM.x0+b.index*GM.sp;
+    if(x>pw || bx.length>pw/30)break;
     if (x != null && x >= 0 && x <= pw) bx.push([x, b.label]);
   }
   if (bx.length <= pw / 30) for (const [x, label] of bx) {   // zoomed far out they would run together into a grey wash: leave them out
@@ -1435,7 +1464,7 @@ async function show() {
   if (!mine().some(d => d.id === sel)) sel = null;
   const kf = KEY[PERIOD[tf]];
   bounds = [];
-  data.forEach((d, i) => { if (i && kf(d.time) !== kf(data[i - 1].time)) bounds.push({time: d.time, label: LABEL(PERIOD[tf], d.time)}); });
+  data.forEach((d, i) => { if (i && kf(d.time) !== kf(data[i - 1].time)) bounds.push({index:i, label: LABEL(PERIOD[tf], d.time)}); });
   $('nm').textContent = s.name;
   $('nm').title=s.name;
   $('emptyChart').hidden=!!bars.length;
@@ -1506,8 +1535,9 @@ function stdev(x, m, n) {
   });
 }
 function rsiOf(src, n) {
+  if(!src.length)return [];
   const up = [null], dn = [null];
-  for (let i = 1; i < src.length; i++) { const ch = src[i] - src[i - 1]; up.push(Math.max(ch, 0)); dn.push(Math.max(-ch, 0)); }
+  for (let i = 1; i < src.length; i++) { if(src[i]==null||src[i-1]==null){up.push(null);dn.push(null);continue;} const ch = src[i] - src[i - 1]; up.push(Math.max(ch, 0)); dn.push(Math.max(-ch, 0)); }
   const ru = rma(up, n), rd = rma(dn, n);
   return ru.map((u, i) => u == null || rd[i] == null ? null : rd[i] === 0 ? 100 : u === 0 ? 0 : 100 - 100 / (1 + u / rd[i]));
 }
@@ -1516,7 +1546,11 @@ function stochOf(x, n) {
   for (let i = 0; i < x.length; i++) {
     if (x[i] == null || i < n - 1 || x[i - n + 1] == null) continue;
     let hi = -Infinity, lo = Infinity;
-    for (let j = i - n + 1; j <= i; j++) { hi = Math.max(hi, x[j]); lo = Math.min(lo, x[j]); }
+    for (let j = i - n + 1; j <= i; j++) {
+      if(x[j]==null){hi=null;break}
+      hi = Math.max(hi, x[j]); lo = Math.min(lo, x[j]);
+    }
+    if(hi==null){last=50;continue}
     o[i] = last = hi === lo ? last : (x[i] - lo) / (hi - lo) * 100;
   }
   return o;
@@ -1666,19 +1700,19 @@ function tdSeq(b, c) {
       }
       if (buy) {
         if (bT) bT.to = Math.min(bT.to, i);
-        bT = {p: Math.max(...idx.map(tHigh)), from: idx[0], to: Infinity, dir: 'b'}; tdst.push(bT);   // TDST resistance above a buy setup
+        bT = {p: Math.max(...idx.map(tHigh)), from: i, to: Infinity, dir: 'b'}; tdst.push(bT);   // TDST resistance above a buy setup
         risk.push({p: riskOf(idx, true), from: i, to: i + 15, dir: 'b'});
         bCD = {n: 0, c8: null, idx: [], from: i}; sCD = null; bs = 0;   // start (or recycle) buy countdown, cancel sell countdown
       } else {
         if (sT) sT.to = Math.min(sT.to, i);
-        sT = {p: Math.min(...idx.map(tLow)), from: idx[0], to: Infinity, dir: 's'}; tdst.push(sT);   // TDST support below a sell setup
+        sT = {p: Math.min(...idx.map(tLow)), from: i, to: Infinity, dir: 's'}; tdst.push(sT);   // TDST support below a sell setup
         risk.push({p: riskOf(idx, false), from: i, to: i + 15, dir: 's'});
         sCD = {n: 0, c8: null, idx: [], from: i}; bCD = null; ss = 0;
       }
     }
-    // --- TDST lines end when price closes through them; a countdown is cancelled the same way
-    if (bT && bT.to === Infinity && i > bT.from + SL - 1 && x.c > bT.p) { bT.to = i; if (bCD) bCD = null; }
-    if (sT && sT.to === Infinity && i > sT.from + SL - 1 && x.c < sT.p) { sT.to = i; if (sCD) sCD = null; }
+    // --- TDST lines start on the final setup bar and end when price closes through them. a countdown is cancelled the same way
+    if (bT && bT.to === Infinity && i > bT.from && x.c > bT.p) { bT.to = i; if (bCD) bCD = null; }
+    if (sT && sT.to === Infinity && i > sT.from && x.c < sT.p) { sT.to = i; if (sCD) sCD = null; }
     // --- Countdown (may start on the setup's last bar)
     for (const [C, buy] of [[bCD, true], [sCD, false]]) {
       if (!C || i < CB) continue;
@@ -1798,7 +1832,7 @@ ITYPES.td = {
     ['c_bc', 'Buy countdown', 'col'], ['c_sc', 'Sell countdown', 'col'],
     ['perf', 'Ring around a perfected 9', 'chk'], ['tdst', 'TDST support / resistance lines', 'chk'], ['risk', 'Risk levels (dashed)', 'chk']],
   hint: 'Numbers sit on the candles: buy sequences below, sell sequences above. 9 = the move is maturing; 13★ = potential exhaustion, not a buy/sell signal. ' +
-    'Setup counts must be consecutive; countdown bars need not be. TDST lines end when price closes through them. On zoomed-out charts only 9 and 13 are shown.',
+    'Setup counts must be consecutive; countdown bars need not be. TDST lines start on the final setup bar and end when price closes through them. On zoomed-out charts only 9 and 13 are shown.',
 };
 /* MACD: fast MA - slow MA, signal = MA of MACD, histogram = MACD - signal (coloured by side of zero and direction, like TradingView) */
 ITYPES.macd = {
@@ -2104,9 +2138,19 @@ function fillBand(c, up, lo, col) {
 function structureHistory(bars,frame,n,until){
   const history=[];
   let high,low,H='',L='',above=false,below=false,breakout='',brokenAt;
+  let trend='Waiting';
   for(let i=0;i<bars.length;i++){
     const b=bars[i], end=structureEnd(b.t,frame);
     if(end>until)break;
+    // A close must test the levels in effect before this bar confirms new pivots.
+    const up=!above&&b.c>high,down=!below&&b.c<low;
+    if(up||down){
+      if(up)above=true;
+      if(down)below=true;
+      const bull=trend==='Bullish',bear=trend==='Bearish';
+      breakout=(!bull&&!bear?'Break':up===bull?'BOS':'CHoCH')+(up?' ↑':' ↓');
+      brokenAt=end;
+    }
     const label=[];
     if(i>=2*n){
       const p=bars[i-n];
@@ -2127,16 +2171,7 @@ function structureHistory(bars,frame,n,until){
     }
     const pattern=!H||!L?'Waiting':H==='HH'&&L==='HL'?'Bullish':H==='LH'&&L==='LL'?'Bearish':'Mixed';
     // Keep an invalidated swing pair neutral even if price recovers.
-    let trend=(pattern==='Bullish'&&below)||(pattern==='Bearish'&&above)?'Mixed':pattern;
-    const up=!above&&b.c>high,down=!below&&b.c<low;
-    if(up||down){
-      if(up)above=true;
-      if(down)below=true;
-      const bull=trend==='Bullish',bear=trend==='Bearish';
-      breakout=(!bull&&!bear?'Break':up===bull?'BOS':'CHoCH')+(up?' ↑':' ↓');
-      if((bull&&down)||(bear&&up))trend='Mixed';
-      brokenAt=end;
-    }
+    trend=(pattern==='Bullish'&&below)||(pattern==='Bearish'&&above)?'Mixed':pattern;
     history.push({end,high,low,H,L,trend,breakout,brokenAt,price:b.c,label,pivotIndex:label.length?i-n:null});
   }
   return history;
@@ -2375,7 +2410,7 @@ function applyMaximize() {
 function endMaximize() {   // back to each line's own visibility (lines you hid yourself stay hidden)
   candle.applyOptions({visible: ct !== 'line'}); line.applyOptions({visible: ct === 'line'});
   for (const k in RT) syncSeries(k);
-  chart.applyOptions({layout: {panes: {separatorColor: '#23272d', separatorHoverColor: 'rgba(255,180,0,.25)', enableResize: true}}});
+  chart.applyOptions({layout: {panes: {separatorColor: '#23272d', separatorHoverColor: 'rgba(137,165,196,.16)', enableResize: true}}});
 }
 function placePaneBtns() {   // full-window icon at the top right of each indicator pane
   const R = paneRects(), r0 = el.getBoundingClientRect(), right = window.innerWidth - r0.right + scaleW('right') + 6;
@@ -2491,7 +2526,7 @@ if (localStorage.getItem('log0') === '1') ps().applyOptions({mode: LOGM()});
    td_setup / td_countdown (signed counts: + = sell sequence in a rising market, - = buy sequence in a falling market),
    td_perfect (1 = perfected setup), td_tdst_res / td_tdst_sup (active TDST levels). */
 const ANA_SKIP = /^(c_|s_)|^(on|hide|vals|pane|tfs|fill|setup|cd|perf|tdst|risk)$/;   // display-only settings
-const anaHash = () => 'closed-v2:'+JSON.stringify(IKEYS.map(k => [k, Object.keys(INS[k]).filter(x => !ANA_SKIP.test(x)).sort().map(x => [x, INS[k][x]])]));
+const anaHash = () => 'closed-v3:'+JSON.stringify(IKEYS.map(k => [k, Object.keys(INS[k]).filter(x => !ANA_SKIP.test(x)).sort().map(x => [x, INS[k][x]])]));
 function tdColumns(d, n) {
   const st = Array(n).fill(0), cd = Array(n).fill(0), pf = Array(n).fill(0), res = Array(n).fill(null), sup = Array(n).fill(null);
   for (let i = 0; i < n; i++) {
@@ -2811,10 +2846,20 @@ $('syms').addEventListener('contextmenu', e => e.preventDefault());
 
 /* ---------- GitHub backup (base series 1H and 1D, plus drawings; derived series are rebuilt) ---------- */
 const ghOK = () => localStorage.getItem('ghRepo') && localStorage.getItem('ghToken');
-const gh = (path, opt = {}) => fetch(`https://api.github.com/repos/${localStorage.getItem('ghRepo')}/contents/${path}`, {
-  cache: 'no-store', ...opt,
-  headers: {Authorization: 'Bearer ' + localStorage.getItem('ghToken'), Accept: 'application/vnd.github+json', ...(opt.headers || {})},
-});
+let syncAuthError=false;
+const gh = async (path, opt = {}) => {
+  const response=await fetch(`https://api.github.com/repos/${localStorage.getItem('ghRepo')}/contents/${path}`, {
+    cache: 'no-store', ...opt,
+    headers: {Authorization: 'Bearer ' + localStorage.getItem('ghToken'), Accept: 'application/vnd.github+json', ...(opt.headers || {})},
+  });
+  if(response.status===401){
+    syncAuthError=true;
+    syncInfo();
+    throw Error('GitHub 401. Update the token in Settings → GitHub setup.');
+  }
+  if(response.ok && syncAuthError){syncAuthError=false;syncInfo()}
+  return response;
+};
 const fname = (id, t) => 'data/' + id + (t === '1H' ? '' : '_' + t) + '.json';
 const b64 = s => btoa(unescape(encodeURIComponent(s)));   // UTF-8 safe (text notes)
 const hash = s => { let h = 0; for (let i = 0; i < s.length; i++) h = (h * 31 + s.charCodeAt(i)) | 0; return h; };
@@ -2829,6 +2874,7 @@ async function ghPut(path, text, msg, meta) {   // meta: the copy's ghMeta() whe
   if (meta === undefined) meta = await ghMeta(path);
   const put = await gh(path, {method: 'PUT', body: JSON.stringify({message: msg, content: b64(text), ...(meta ? {sha: meta.sha} : {})})});
   if (!put.ok) throw new Error('GitHub ' + put.status);
+  return (await put.json()).content?.sha;
 }
 // Add the bars of a GitHub price file that this device doesn't have. Stored bars are never replaced. Returns how many were added.
 async function mergeGitHub(k, path) {
@@ -2836,7 +2882,8 @@ async function mergeGitHub(k, path) {
   if (r.status === 404) return 0;
   if (!r.ok) throw new Error('GitHub ' + r.status);
   const bars = await r.json();
-  if (!Array.isArray(bars) || !bars.length) return 0;
+  checkBars(bars,k);
+  if (!bars.length) return 0;
   const m = await getMeta(k), add = await onlyNew(k, bars);
   const last = bars.reduce((x, b) => Math.max(x, b.t), m ? m.last : 0);
   if (add.length || !m) await putBars(k, add, {...(m || {}), s: k, last, sync: m ? m.sync : Date.now()});
@@ -2932,7 +2979,8 @@ async function reloadSettings() {
 function syncInfo() {
   const at = +localStorage.getItem('settingsSync'), f = {dateStyle: 'short', timeStyle: 'short'};
   $('sinfo').textContent = !ghOK() ? 'Settings sync needs GitHub setup.'
-    : 'Settings sync between devices is on' + (at ? ' · last synced ' + new Date(at).toLocaleString([], f) : '') + '. The newest change wins.';
+    : syncAuthError ? 'Sync paused. GitHub rejected the saved token. Update it in GitHub setup.'
+    : 'Settings sync configured' + (at ? ' · last synced ' + new Date(at).toLocaleString([], f) : '') + '. The newest change wins.';
 }
 
 /* ---------- Indicator values in the GitHub backup (for analysis) ----------
@@ -3028,29 +3076,33 @@ async function backupAnalysis(force) {
   return up;
 }
 
-// Price files. Every device writes the same files, so before a device overwrites one it first adds the bars that the GitHub
-// copy has and it lacks: the first time on this device (bm_ flag), and whenever the copy is larger than what it would upload
-// (another device has more history). A device that only has the default download (5 years daily, 120 days hourly) gets the
-// full history this way, and can no longer shrink the backup.
-const barSig = b => b.length + ':' + b[b.length - 1].t + ':' + b[b.length - 1].c;
+// A price correction can change any field without changing length or last close.
+const barSig = text => 'v2:'+text.length+':'+hash(text);
 async function backup() {
   const grown = new Set();
   for (const s of SYMS) for (const t of Object.keys(BASES)) {
     const k = key(s.id, t), path = fname(s.id, t), bk = 'bk_' + k, bm = 'bm_' + k;
     let bars = await getBars(k);
     if (!bars.length) continue;
-    if (localStorage.getItem(bm) && localStorage.getItem(bk) === barSig(bars)) continue;
+    const remoteKey='backupSHA:'+localStorage.getItem('ghRepo')+':'+k;
+    const known=localStorage.getItem(remoteKey);
+    let text=JSON.stringify(bars);
+    if(known && localStorage.getItem(bk)===barSig(text))continue;
     say('Backing up ' + s.id + ' ' + t + '...');
-    const meta = await ghMeta(path);
-    let text = JSON.stringify(bars);
-    if (meta && (!localStorage.getItem(bm) || meta.size > text.length)) {
-      say('Adding ' + s.id + ' ' + t + ' history from the GitHub backup...');
-      if (await mergeGitHub(k, path)) { grown.add(s.id); bars = await getBars(k); text = JSON.stringify(bars); }
+    const meta=await ghMeta(path);
+    // Compare revisions, not byte counts. Another device can have a smaller file
+    // with older bars that are absent locally. The PUT still checks the original SHA.
+    if(meta && known!==meta.sha){
+      if(await mergeGitHub(k,path)){
+        grown.add(s.id);
+        bars=await getBars(k);
+        text=JSON.stringify(bars);
+      }
     }
-    localStorage.setItem(bm, '1');
-    if (meta && meta.size === text.length && localStorage.getItem(bk) === barSig(bars)) continue;   // GitHub already has exactly this
-    await ghPut(path, text, 'backup ' + s.id + ' ' + t, meta);
-    localStorage.setItem(bk, barSig(bars));
+    const sha=await ghPut(path,text,'backup '+s.id+' '+t,meta);
+    if(sha)localStorage.setItem(remoteKey,sha);
+    localStorage.setItem(bm,'1');
+    localStorage.setItem(bk,barSig(text));
   }
   for (const id of grown) {   // history added from GitHub: rebuild the other timeframes and all indicator values
     say('Calculating indicators: ' + id + '...');
@@ -3092,6 +3144,7 @@ $('gs').onclick = () => {
   const t = prompt('Fine-grained token for that repo only (Contents: read and write):');
   if (!t) return;
   localStorage.setItem('ghRepo', r.trim()); localStorage.setItem('ghToken', t.trim());
+  syncAuthError=false;syncInfo();say('GitHub setup saved. Tap Refresh to sync.');
 };
 $('bk').onclick = guard(backup);
 $('rs').onclick = guard(restore);
@@ -3196,7 +3249,8 @@ $('im').onclick = () => $('fi').click();
 $('fi').onchange = async e => {
   const f = e.target.files[0]; if (!f) return;
   const j = JSON.parse(await f.text()), rows = Array.isArray(j) ? j : (j.bars || []);   // old exports are a plain bar array
-  const by = {};
+  checkBars(rows,'import');
+  const by = Object.create(null);
   rows.forEach(b => (by[b.s] = by[b.s] || []).push(b));
   for (const k in by) {
     const bars = by[k].map(({s: _s, ...r}) => r), m = await getMeta(k);

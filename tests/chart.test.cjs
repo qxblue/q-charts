@@ -62,3 +62,119 @@ test('later bars never revise earlier signals and labels map to their original w
     }
   }
 });
+
+test('TDST levels become available only when the setup completes', () => {
+  const {tdSeq,tdColumns}=runInNewContext([
+    section('function tdSeq(', 'function paintTD'),
+    section('function tdColumns(', '// tail ='),
+    '({tdSeq,tdColumns})'
+  ].join('\n'));
+  const opts={sLen:9,sLook:4,cLen:13,cLook:2,flip:false,qual:true};
+  for(const direction of [-1,1]){
+    const rows=Array.from({length:27},(_,i)=>{
+      const c=100+direction*i;
+      return {c,h:c+1,l:c-1};
+    });
+    const data=tdColumns(tdSeq(rows,opts),rows.length);
+    assert.equal(data.td_setup[12],9*direction);
+    assert.equal(data.td_tdst_res[11],null);
+    assert.equal(data.td_tdst_sup[11],null);
+    assert.ok((direction>0?data.td_tdst_sup:data.td_tdst_res)[12]!=null);
+    for(let i=1;i<=rows.length;i++){
+      const prefix=tdColumns(tdSeq(rows.slice(0,i),opts),i);
+      for(const field of Object.keys(data))assert.deepEqual(prefix[field],data[field].slice(0,i));
+    }
+  }
+});
+
+test('same-bar confirmation cannot hide a break of the previous swing',()=>{
+  // The new higher pivot is confirmed at 7. The close 6.5 breaks the old high 6.
+  const a=[3,6,2,7,6.5].map((c,i)=>({t:i*day,c,h:c,l:c}));
+  a[3].c=5; a[3].l=4; // wick above 6, close below it
+  const last=history(a,1).at(-1);
+  assert.equal(last.high,7);
+  assert.equal(last.breakout,'Break ↑');
+  assert.equal(last.brokenAt,5*day);
+});
+
+test('Coinbase pages reject duplicate, invalid and out-of-range candles',async()=>{
+  const seen=[];
+  const {fetchCoinbase}=runInNewContext([
+    section('function validBar(', 'function putBars('),
+    section('const badJoins =', 'async function fetchYahoo'),
+    '({fetchCoinbase})'
+  ].join('\n'),{sleep:async()=>{},fetchRetry:async url=>{
+    const params=new URL(url).searchParams;
+    const start=Date.parse(params.get('start'))/1000;
+    const end=Date.parse(params.get('end'))/1000;
+    seen.push([start,end]);
+    const data=[];
+    for(let i=start-day;i<=end+day;i+=day)data.push([i,8,12,10,10,9]);
+    data.push(data[1],[start,20,12,10,10,9]);
+    return {json:async()=>data};
+  }});
+  const data=await fetchCoinbase('BTC-USD',0,day,null,301*day);
+  assert.equal(data.length,302);
+  assert.ok(data.every((b,i)=>b.t===i*day && b.l===8));
+  assert.deepEqual(seen,[[0,299*day],[300*day,301*day]]);
+});
+
+test('partial or duplicate sub-candles cannot be used for repair',async()=>{
+  const rows=Array.from({length:24},(_,i)=>[i*3600,1,3,2,2,5]);
+  const {cbAgg}=runInNewContext([
+    section('function validBar(', 'function putBars('),
+    section('const isoT =','async function fixJoins'),
+    '({cbAgg})'
+  ].join('\n'),{fetchRetry:async()=>({json:async()=>rows})});
+  assert.equal((await cbAgg('BTC-USD',0,day)).v,120);
+  rows.pop();
+  assert.equal(await cbAgg('BTC-USD',0,day),null);
+  rows.push(rows[0]);
+  assert.equal(await cbAgg('BTC-USD',0,day),null);
+});
+
+test('changed historical prices trigger backup and changed remote revisions are merged before writing',async()=>{
+  const store=new Map(), log=[];
+  const data=[{t:0,c:1},{t:1,c:2}];
+  let revision='old';
+  const {backup}=runInNewContext([
+    section('const hash = s =>','async function ghMeta'),
+    section('const barSig =','async function restore()'),
+    '({backup})'
+  ].join('\n'),{
+    SYMS:[{id:'BTC'}],BASES:{'1H':{}},key:()=> 'BTC',fname:()=> 'BTC.json',
+    localStorage:{getItem:k=>store.get(k),setItem:(k,v)=>store.set(k,v)},
+    say:()=>{},getBars:async()=>data,backupDrawings:async()=>{},pushSettings:async()=>{},
+    ghMeta:async()=>({size:1,sha:revision}),
+    mergeGitHub:async()=>{log.push('merge');return 0},
+    ghPut:async(path,text,msg,meta)=>{assert.equal(meta.sha,revision);log.push('put');return ++revisionCounter+''}
+  });
+  let revisionCounter=0;
+  await backup();
+  revision='1';
+  await backup();
+  data[0].c=4;
+  await backup();
+  revision='remote';
+  data[0].c=3;
+  await backup();
+  assert.deepEqual(log,['merge','put','put','merge','put']);
+});
+
+test('moving averages, RSI, Stoch RSI and MACD match independent reference values',()=>{
+  const {sma,ema,wma,rsiOf,stochOf}=runInNewContext([
+    section('function sma(', 'const hexA'),
+    '({sma,ema,wma,rsiOf,stochOf})'
+  ].join('\n'));
+  const close=Array.from({length:100},(_,i)=>100+(i*17%43)+(i%3)*1.25);
+  const r=rsiOf(close,14),k=sma(stochOf(r,14),3);
+  const slow=ema(close,26),m=ema(close,12).map((v,i)=>slow[i]==null?null:v-slow[i]);
+  // TA-Lib 0.8.4 SMA, EMA, WMA, RSI, STOCH(RSI), EMA12-EMA26 and EMA9 of that spread.
+  const expected=[122.05,122.53607579776056,123.01309523809523,46.95185353920518,
+    33.80093427338088,51.8873164661801,0.1795493960449619,0.8080150645013585];
+  [sma(close,20),ema(close,20),wma(close,20),r,k,sma(k,3),m,ema(m,9)].forEach((a,i)=>{
+    assert.ok(Math.abs(a.at(-1)-expected[i])<1e-9);
+  });
+  assert.deepEqual([...rsiOf([],14)],[]);
+  assert.equal(stochOf([1,null,3],3)[2],null);
+});
