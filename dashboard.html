@@ -1,0 +1,38 @@
+<!doctype html>
+<html lang="en"><head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Dashboard · Q Charts</title>
+<style>
+*{box-sizing:border-box}
+body{margin:auto;padding:20px 3%;max-width:1260px;background:#000;color:#e4ecf7;font:14px/1.5 system-ui;color-scheme:dark;font-variant-numeric:tabular-nums}
+nav,header,form,.ranges,.key{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+nav{gap:18px}a{color:#ffbf40;text-decoration:none}nav button{margin-left:auto}
+h1,h2{margin:0;letter-spacing:-.03em}h2{font-size:20px}
+header{margin:20px 0;justify-content:space-between}
+button,input{font:inherit;background:#131a24;color:inherit;padding:8px 13px;border:1px solid #273344;border-radius:8px;cursor:pointer}
+button:hover{border-color:#788999}.ranges button[aria-pressed=true]{background:#ffbb32;color:#171000;font-weight:650}
+p,small,th,output{color:#9eafc4}small{font-size:12px}
+section{margin:18px 0;padding:16px;background:#0b1017;border:1px solid #202936;border-radius:14px}
+section header{margin:0 0 10px}.key{gap:5px;margin-bottom:12px}.key button{font-size:12px;padding:6px 9px}
+i{display:inline-block;width:15px;border-top:3px solid var(--c);vertical-align:middle;margin-right:6px}
+.key button{color:#dce7f7}.dim{opacity:.45}svg{display:block;width:100%;height:clamp(240px,34vh,410px);background:#000;border-radius:8px;touch-action:pan-y}
+text{fill:#aab8ca;font:12px system-ui}
+.scroll{overflow:auto}table{width:100%;border-collapse:separate;border-spacing:0;white-space:nowrap;text-align:right}
+td,th{padding:9px;border-bottom:1px solid #202936}th{font-size:12px;font-weight:500}
+tr>*:first-child{text-align:left;position:sticky;left:0;background:#0b1017}tbody tr:hover td{background:#131d2b}
+.up{color:#38dbac}.down{color:#ff7787}output{display:block;height:40px;white-space:nowrap;overflow-x:auto;padding:6px 0;font-size:13px}
+[hidden]{display:none}
+@media(max-width:600px){section{padding:9px}button{padding:8px 10px}td,th{padding:7px;font-size:12px}nav{gap:10px}}
+</style></head>
+<body>
+<nav><a href="index.html">← Charts</a><a href="compare.html">Compare</a><button id="refresh">Refresh</button></nav>
+<header><h1>Dashboard</h1><div class="ranges">
+<button data-months="1">1M</button><button data-months="3">3M</button><button data-months="6">6M</button><button data-months="12">1Y</button><button id="custom">Custom</button>
+</div></header>
+<form hidden><label>From <input type="date" required id="start"></label><label>To <input type="date" required id="end"></label><button>Apply</button></form>
+<p id="period"></p>
+<main></main>
+<p id="notes"></p>
+<small>Returns use each asset’s first available close in the selected range. Dates are UTC. Distances use the last daily close shown, completed weeks for EMA and trading sessions for SMA. A dash means insufficient history. HH / LH compare consecutive highs, HL / LL compare lows, and E means equal. Data from Coinbase and Yahoo Finance via the <a href="index.html">Charts setup</a> Worker.</small>
+<script src="dashboard.js"></script>
+</body></html>
