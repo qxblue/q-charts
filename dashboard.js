@@ -2,7 +2,7 @@ const SYMS = [
   {id:'NDX', name:'Nasdaq 100',         src:'y', code:'^NDX'},
   {id:'SPX', name:'S&P 500',            src:'y', code:'^GSPC'},
   {id:'SOX', name:'Philadelphia Semis', src:'y', code:'^SOX'},
-  {id:'DXY', name:'US Dollar Index',    src:'y', code:'DX-Y.NYB'},
+  {id:'DXY', name:'US Dollar Index',    src:'y', code:'DX-Y.NYB', hidden:true},
   {id:'XAU', name:'Gold (futures)',     src:'y', code:'GC=F'},
   {id:'BTC', name:'Bitcoin',            src:'c', code:'BTC-USD'},
   {id:'ETH', name:'Ethereum',           src:'c', code:'ETH-USD'},

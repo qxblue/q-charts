@@ -20,3 +20,8 @@ test('daily swing comparison waits for right hand confirmation',()=>{
     assert.equal(metrics(bars.slice(0,n),1,8*day).latest[0].label,label);
   }
 });
+test('Indexes & Gold starts with DXY and VIX off but available',()=>{
+  const group=sectors['Indexes & Gold'];
+  assert.deepEqual(Array.from(group.filter(s=>s.hidden),s=>s.id),['DXY','VIX']);
+  assert.deepEqual(Array.from(group.filter(s=>!s.hidden),s=>s.id),['NDX','SPX','SOX','XAU']);
+});
