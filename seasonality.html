@@ -1,8 +1,8 @@
 <!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Seasonal Trajectory · Q Charts</title>
-<link rel="stylesheet" href="seasonality.css"></head><body>
-<nav><a href="index.html">← Charts</a><a href="dashboard.html">Dashboard</a><a href="compare.html">Compare</a><strong>Seasonal Trajectory</strong></nav>
+<link rel="stylesheet" href="seasonality.css?v=nav-20261226-2"></head><body>
+<nav aria-label="Main navigation"><a href="index.html">← Charts</a><a href="dashboard.html">Dashboard</a><a href="compare.html">Compare</a><a href="seasonality.html" aria-current="page" style="color:#00e5ff;font-weight:750;margin-left:0!important;white-space:nowrap">Seasonal Trajectory</a></nav>
 <header><div><h1>Seasonal Trajectory</h1><p>Historical calendar paths · frozen forward-price scenarios · actual-vs-projected tracking</p></div><div class="actions"><button id="refresh">Refresh prices</button><button id="save" class="primary">Freeze projection</button></div></header>
 <section class="controls">
 <label>Asset<select id="asset"></select></label><label>Reference mode<select id="mode"><option value="live">Live (latest closed day)</option><option value="month">Calendar month</option><option value="custom">Custom date / historical replay</option></select></label><label>Month<select id="month"></select></label><label>Reference date<input id="reference" type="date"></label>
