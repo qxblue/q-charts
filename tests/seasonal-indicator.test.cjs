@@ -39,3 +39,24 @@ test('null gaps in historical data do not create fabricated closes',()=>{
   const x=calculate(rows.filter(b=>b.t!==missing),{back:14,ahead:30,years:3});
   assert.equal(x.years[0].points[15].pct,null);
 });
+
+test('custom historical D0 anchors observed and projected paths without using later sample years',()=>{
+  const data=fixture();
+  const earlier=utc(2026,5,15);
+  const x=calculate(data,{reference:'2026-06-15',back:14,ahead:30,years:5});
+  assert.equal(x.reference,earlier);
+  assert.equal(x.actual.find(p=>p.d===0).pct,0);
+  assert.ok(x.actual.some(p=>p.d===30)); // observed future exists in historical replay
+  assert.equal(x.projection[0].price,x.anchor);
+  assert.equal(x.median[14].pct,0);
+  assert.ok(x.years.every(y=>y.year<2026));
+});
+test('visual offsets cannot mutate the computed raw forecast',()=>{
+  const data=fixture();
+  const base=calculate(data,{back:14,ahead:30,years:5});
+  const shifted=calculate(data,{back:14,ahead:30,years:5,hOffset:14,vOffset:-12});
+  assert.deepEqual(shifted,base);
+});
+test('invalid reference date is rejected rather than silently using latest',()=>{
+  assert.throws(()=>calculate(fixture(),{reference:'invalid-date'}),/valid YYYY-MM-DD/);
+});
