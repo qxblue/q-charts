@@ -17,7 +17,9 @@
     const daily=new Map();
     for(const b of bars||[]){
       const t=b.t,c=b.c;
-      if(Number.isFinite(t)&&Number.isFinite(c)&&c>0&&t%DAY===0)daily.set(t,c);
+      // The reference is always a completed UTC day, never a partial live candle.
+      const currentDay=Math.floor(Date.now()/86400000)*DAY;
+      if(Number.isFinite(t)&&Number.isFinite(c)&&c>0&&t%DAY===0&&t<currentDay)daily.set(t,c);
     }
     const dates=[...daily.keys()].sort((a,b)=>a-b);
     if(dates.length<back+15)return {back,ahead,reference:null,years:[],actual:[],median:[],projection:[]};
