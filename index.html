@@ -232,6 +232,12 @@ body{--header:78px;background:var(--bg);padding-top:calc(env(safe-area-inset-top
  #msStatus{font-size:10px}
 }
 @media(max-width:365px){#chg{display:none}}
+
+/* Seasonal historical-year chips: visibility switches never change stored forecast inputs. */
+.season-year-picks{display:inline-flex;align-items:center;gap:4px;flex-wrap:wrap}
+.season-year-pick{border:1px solid var(--y)!important;color:var(--y)!important;background:#101b28!important;padding:2px 6px!important;font-weight:700;font-size:11px!important;min-width:36px;border-radius:4px}
+.season-year-pick.off{opacity:.42;text-decoration:line-through}
+.season-year-pick:focus-visible{outline:2px solid white;outline-offset:2px}
 </style>
 </head>
 <body>
@@ -2114,7 +2120,20 @@ function buildLegends() {
       const eye = btn(c.hide ? '&#9711;' : '&#9673;', c.hide ? 'Show' : 'Hide', () => { c.hide = !c.hide; saveInd(); applyInd(); });
       const gear = btn('&#9881;', 'Settings', () => openIndSet(k));
       const del = btn('&#10005;', 'Remove', () => { c.on = false; saveInd(); applyInd(); });
-      const kids = [h('span', {className: 'nm', textContent: T.name(c)}), ...vals.map(v => v.span), eye, gear];
+      const kids = [h('span', {className: 'nm', textContent: T.name(c)}), ...vals.map(v => v.span)];
+      if(k==='season' && IDATA.season?.years?.length){
+        const yearGroup=h('span',{className:'season-year-picks'});
+        IDATA.season.years.forEach((y,j)=>{
+          const on=c['s_y'+(j+1)]!==false;
+          const b=h('button',{className:'season-year-pick'+(on?'':' off'),textContent:String(y.year),
+            title:(on?'Hide ':'Show ')+y.year+' historical trajectory',
+            onclick:e=>{e.stopPropagation();c['s_y'+(j+1)]=!on;saveInd();applyInd();}});
+          b.style.setProperty('--y',c['c_y'+(j+1)]);b.setAttribute('aria-pressed',String(on));
+          yearGroup.append(b);
+        });
+        kids.push(yearGroup);
+      }
+      kids.push(eye,gear);
       if (!T.overlay) kids.push(btn('&#8943;', 'Move / merge pane', b => {
         const G = panesOrder(), i = G.findIndex(g => g.includes(k)), last = i === G.length - 1, items = [];
         if (i > 0) items.push(['up', '&#8593;&nbsp; Move pane up'], ['mergeUp', '&#8689;&nbsp; Merge into pane above']);
