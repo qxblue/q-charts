@@ -37,7 +37,53 @@ async function githubCall(path,options={}){
  return r;
 }
 async function upload(s){const path=snapshotPath(s);const probe=await githubCall(path);if(probe.status===200){const original=await probe.json();const decoded=JSON.parse(unb64(original.content));if(JSON.stringify(decoded)!==JSON.stringify(s))throw Error('GitHub snapshot ID collision; never overwrite existing forecasts');return false}if(probe.status!==404)throw Error('GitHub read '+probe.status);const r=await githubCall(path,{method:'PUT',body:JSON.stringify({message:'Archive immutable seasonal projection '+s.id,content:b64(JSON.stringify(s,null,2))})});if(!r.ok)throw Error('GitHub snapshot upload '+r.status);return true}
-async function syncGithub(){const records=await loadStored();if(!localStorage.getItem('ghToken')||!localStorage.getItem('ghRepo')){status('GitHub is not configured. Snapshots are local to this browser; export backups regularly.','warn');return}let uploaded=0,existing=0;for(const s of records){if(await upload(s))uploaded++;else existing++}status(`GitHub sync: ${uploaded} new immutable snapshots, ${existing} already archived. Observations remain local; export JSON to back them up.`,'ok')}
+async function syncGithub(){
+ if(!localStorage.getItem('ghToken')||!localStorage.getItem('ghRepo')){status('GitHub is not configured. Snapshots are local to this browser; export backups regularly.','warn');return}
+ let imported=0,uploaded=0,existing=0,observationFiles=0;
+ // Download snapshot archives before uploading so another device can reopen the exact frozen forecast.
+ for(const asset of SYMS){
+  const dir=await githubCall('data/seasonality/'+asset.id);
+  if(dir.status===404)continue;
+  if(!dir.ok)throw Error('GitHub archive listing '+dir.status);
+  const items=await dir.json();
+  for(const item of items.filter(x=>x.type==='file'&&x.name.endsWith('.json')&&x.name!=='observations.json')){
+   const response=await githubCall(item.path);
+   if(!response.ok)throw Error('GitHub snapshot read '+response.status);
+   const payload=await response.json(),snapshot=JSON.parse(unb64(payload.content));
+   if(!validSnapshot(snapshot))throw Error('Invalid remote snapshot: '+item.name);
+   const prior=await get('snapshots',snapshot.id);
+   if(prior&&JSON.stringify(prior)!==JSON.stringify(snapshot))throw Error('Conflicting snapshot: '+snapshot.id);
+   if(!prior){await putNew('snapshots',snapshot);imported++}
+  }
+ }
+ const records=await loadStored();
+ for(const s of records){if(await upload(s))uploaded++;else existing++}
+ // Observation records are append-only by (snapshot ID, UTC day). GitHub file versions provide audit history.
+ // Merge old and new observations without ever replacing the first recorded close for a date.
+ for(const asset of SYMS){
+  const path='data/seasonality/'+asset.id+'/observations.json';
+  const remote=await githubCall(path);
+  if(!remote.ok&&remote.status!==404)throw Error('GitHub observations read '+remote.status);
+  const metadata=remote.ok?await remote.json():null;
+  const remoteRows=metadata?JSON.parse(unb64(metadata.content)):[];
+  if(!Array.isArray(remoteRows))throw Error('Invalid remote observation archive for '+asset.id);
+  const merged=new Map();
+  for(const o of remoteRows)if(typeof o.id==='string'&&Number.isInteger(o.t)&&Number.isFinite(o.price)&&Number.isFinite(o.projected)&&Number.isFinite(o.deltaPct)){
+   merged.set(o.id+'|'+o.t,o);
+   await putNew('observations',o);
+  }
+  const ids=new Set(records.filter(s=>s.asset===asset.id).map(s=>s.id));
+  const local=(await all('observations')).filter(o=>ids.has(o.id));
+  for(const o of local)if(!merged.has(o.id+'|'+o.t))merged.set(o.id+'|'+o.t,o);
+  if(merged.size===remoteRows.length)continue;
+  const rows=[...merged.values()].sort((a,b)=>a.id.localeCompare(b.id)||a.t-b.t);
+  const response=await githubCall(path,{method:'PUT',body:JSON.stringify({message:'Append observed seasonal price deviations',content:b64(JSON.stringify(rows)),...(metadata?{sha:metadata.sha}:{})})});
+  if(!response.ok)throw Error('GitHub observation sync '+response.status+' (retry after concurrent update)');
+  observationFiles++;
+ }
+ status(`GitHub synchronized: ${imported} imported forecasts, ${uploaded} archived, ${existing} unchanged, ${observationFiles} observation archives updated.`,'ok');
+ await snapshots();await track();chart();metrics();
+}
 // Prefer existing saved 1D bars; then use the same public providers as Dashboard.
 async function savedBars(s){try{const req=indexedDB.open('hourly');req.onupgradeneeded=()=>req.transaction.abort();const d=await request(req);try{return await request(d.transaction('bars').objectStore('bars').getAll(IDBKeyRange.bound([s.id+'|1D',-9e12],[s.id+'|1D',9e12])))}finally{d.close()}}catch{return []}}
 async function coinbase(s,from,to){let rows=[];for(let start=from;start<=to;start+=290*DAY){let end=Math.min(to,start+289*DAY);const url='https://api.exchange.coinbase.com/products/'+s.code+'/candles?granularity=86400&start='+iso(start)+'T00:00:00Z&end='+iso(end)+'T23:59:59Z';const r=await fetch(url,{signal:AbortSignal.timeout(20000)});if(!r.ok)throw Error('Coinbase '+r.status);for(const q of await r.json())if(q[0]>=start&&q[0]<=end&&Number.isFinite(q[4])&&q[4]>0)rows.push({t:Math.floor(q[0]/DAY)*DAY,c:q[4]})}return rows}
