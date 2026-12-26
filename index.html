@@ -326,6 +326,7 @@ body{--header:78px;background:var(--bg);padding-top:calc(env(safe-area-inset-top
 <input type="file" id="fi" accept=".json" hidden>
 
 <script src="https://cdn.jsdelivr.net/npm/lightweight-charts@5.3.0/dist/lightweight-charts.standalone.production.js" crossorigin="anonymous"></script>
+<script src="seasonal-indicator.js?v=1"></script>
 <script>
 const $ = id => document.getElementById(id);
 const WK = 'workerUrl';
@@ -1468,6 +1469,7 @@ async function show() {
   // Clear indicator lines first: they still hold the previous timeframe's points, and the chart positions the view by bar
   // number across all series, so stale points would put "the latest bars" in the wrong place (and jump once replaced).
   for (const k in RT) for (const id in RT[k].s) RT[k].s[id].setData([]);
+  if(seasonForecastPrice)seasonForecastPrice.setData([]);
   candle.setData(useLine ? [] : data);
   line.setData(useLine ? data.map(d => ({time: d.time, value: d.close})) : []);
   T = bars.map(b => b.t); BARS = bars; G = GS[tf]; draft = null; drag = null;
@@ -1490,7 +1492,7 @@ async function show() {
     $('chg').className = d >= 0 ? 'up' : 'dn';
     const f = {dateStyle: 'short', timeStyle: 'short'};
     $('sync').textContent = 'Last bar ' + new Date(a.t * 1000).toLocaleString([], f) + ' | synced ' + (m?.sync?new Date(m.sync).toLocaleString([], f):'unknown');
-    chart.timeScale().setVisibleLogicalRange({from: Math.max(0, bars.length - 160), to: bars.length + 5});
+    chart.timeScale().setVisibleLogicalRange(active('season') && tf==='1D' ? {from:Math.max(0,bars.length-INS.season.back-20),to:bars.length+INS.season.ahead+3} : {from: Math.max(0, bars.length - 160), to: bars.length + 5});
   } else {
     $('px').textContent = ''; $('chg').textContent = '';
     $('sync').textContent = 'No data for this timeframe yet. Tap Refresh.';
@@ -1880,6 +1882,23 @@ ITYPES.macd = {
     ['vals', 'Values in label', 'chk']],
   hint: 'Histogram colours: rising above zero, falling above zero, rising below zero, falling below zero. Timeframe "Chart" follows the chart. Use ⋯ on the pane label to move or merge panes.',
 };
+// Display-only Seasonal Trajectory indicator: separate normalized pane + price projection.
+ITYPES.season = {
+ long:'Seasonal Trajectory',overlay:false,
+ def:{on:false,vals:false,pane:2,back:14,ahead:30,years:5,fixed:false,s_actual:true,s_median:true,s_proj:true,
+ c_actual:'#ffffff',c_median:'#ffdf00',c_proj:'#00e5ff',
+ ...Object.fromEntries(Array.from({length:10},(_,i)=>['s_y'+(i+1),true])),
+ ...Object.fromEntries(Array.from({length:10},(_,i)=>['c_y'+(i+1),QSeasonalIndicator.COLORS[i]]))},
+ name:c=>'Seasonal Trajectory · D−'+c.back+' / D+'+c.ahead+' · '+c.years+' years'+(tf!=='1D'?' · use 1D':''),
+ plots:c=>[{id:'actual',w:3.5,label:'Actual relative to D0',nolast:true},
+ {id:'median',w:2.5,label:'Historical median',nolast:true},
+ {id:'proj',w:3.5,label:'Forward median scenario',nolast:true},
+ ...Array.from({length:10},(_,i)=>({id:'y'+(i+1),w:1.6,label:'Historical year '+(i+1)+' (newest first)',nolast:true}))],
+ calc:()=>({}),
+ inputs:()=>[['back','Observation days (D−)','num',{min:7,max:90}],['ahead','Forward days (D+)','num',{min:7,max:90}],
+ ['years','Historical years','sel',[[3,'3'],[5,'5'],[10,'10']]]],
+ hint:'Daily (1D) charts only. D0 is the latest completed daily close. Gold is the historical median; cyan is an unfrozen live projection. Freeze and track projections on the separate Seasonal Trajectory page.'
+};
 const IKEYS = Object.keys(ITYPES);
 let INS = {};
 {
@@ -1972,6 +1991,8 @@ function syncSeries(k) {
       o.title=c[p.id+'t']+' '+c[p.id+'l']+' · '+(frame==='chart'?tf:frame);
     }
     if (kind === 'line') Object.assign(o, {lineWidth: p.w, crosshairMarkerVisible: false});
+    if (k === 'season') {o.priceFormat={type:'custom',minMove:0.01,formatter:v=>v.toFixed(2)+'%'};
+      if(p.id==='proj'||p.id==='median')o.lineStyle=LC.LineStyle.Dashed;}
     else o.base = 0;   // histogram bars grow from zero; per-bar colours come with the data
     if (r.s[p.id]) r.s[p.id].applyOptions(o);
     else { r.s[p.id] = chart.addSeries(kind === 'hist' ? LC.HistogramSeries : LC.LineSeries, o, r.pane); r.k[p.id] = kind; }
@@ -2025,6 +2046,14 @@ function buildInd() {
   candle.applyOptions({visible: ct !== 'line'}); line.applyOptions({visible: ct === 'line'});   // a new layout ends full window
   sizePanes(); endMaximizeLook(); buildLegends(); dirty = true;
 }
+let seasonForecastPrice=null;
+function seasonalOverlay(values){
+ if(!seasonForecastPrice)seasonForecastPrice=chart.addSeries(LC.LineSeries,{
+ color:'#00e5ff',lineWidth:3,lineStyle:LC.LineStyle.Dashed,priceScaleId:'right',priceLineVisible:false,
+ lastValueVisible:false,crosshairMarkerVisible:true,title:'Seasonal median · live scenario'},0);
+ seasonForecastPrice.setData(values);
+ seasonForecastPrice.applyOptions({visible:!!(RT.season&&!priceOnly&&INS.season.s_proj&&tf==='1D'&&!INS.season.hide)});
+}
 const tmOf = b => INTRA.includes(tf) ? b.t - TZ : b.t;
 function putData(s, arr, cols) {   // cols: optional per-bar colours (histograms)
   const d = arr ? arr.map((v, i) => v == null || !isFinite(v) || !BARS[i] ? null
@@ -2033,7 +2062,19 @@ function putData(s, arr, cols) {   // cols: optional per-bar colours (histograms
 }
 async function indData() {
   const version=++indicatorVersion, mine = BARS, x = liveCtx();
+  if(!RT.season||tf!=='1D'||INS.season.hide||priceOnly){if(seasonForecastPrice){seasonForecastPrice.setData([]);seasonForecastPrice.applyOptions({visible:false})}}
   for (const k in RT) {
+    if(k==='season'){
+      const r=RT[k],c=INS[k],result=tf==='1D'?QSeasonalIndicator.calculate(BARS,c):{actual:[],median:[],projection:[],years:[]};
+      const dataset=(id,points,field='pct')=>{if(!r.s[id])return;const values=points.filter(p=>Number.isFinite(p[field]))
+       .map(p=>({time:p.t,value:p[field]}));r.s[id].setData(values);LAST.set(r.s[id],values.length?values.at(-1).value:null)};
+      if(version!==indicatorVersion||BARS!==mine||!RT[k])return;
+      dataset('actual',result.actual);dataset('median',result.median);dataset('proj',result.projection);
+      for(let j=0;j<10;j++)dataset('y'+(j+1),result.years[j]?.points||[]);
+      IDATA[k]=result;
+      if(tf==='1D'&&!c.hide&&!priceOnly)seasonalOverlay(c.s_proj?result.projection.map(p=>({time:p.t,value:p.price})):[]);
+      continue;
+    }
     let d = {};
     try { d = await ITYPES[k].calc(INS[k], x); } catch (e) { console.error('indicator ' + k, e); }
     if (version!==indicatorVersion || BARS !== mine || !RT[k]) return;   // the chart changed meanwhile
@@ -2042,7 +2083,9 @@ async function indData() {
   }
   buildLegends(); legVals(); dirty = true;   // labels may show calculated status (TD Sequential)
 }
-async function applyInd() { buildInd(); await indData(); }
+async function applyInd() {buildInd();await indData();
+ if(active('season')&&tf==='1D'&&BARS.length&&!priceOnly)chart.timeScale().setVisibleLogicalRange({from:Math.max(0,BARS.length-INS.season.back-20),to:BARS.length+INS.season.ahead+3});
+}
 
 /* Legends: name, live values and hide / settings / move / remove, at the top of each pane */
 let LEG = [];
@@ -2562,6 +2605,7 @@ async function computeAnalysis(sym, tail, frames=TFS) {
     if (!bars.length) continue;
     const x = {bars, tf: t, sym, cache: new Map()}, cols = {};
     for (const ik of IKEYS) {
+      if(ik==='season')continue; // display-only, not stored with ordinary indicator analytics
       let d = null;
       try { d = await ITYPES[ik].calc(INS[ik], x); } catch (e) { console.error('analysis', sym, t, ik, e); }
       if (!d) continue;
