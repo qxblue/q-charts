@@ -23,7 +23,15 @@
     }
     const dates=[...daily.keys()].sort((a,b)=>a-b);
     if(dates.length<back+15)return {back,ahead,reference:null,years:[],actual:[],median:[],projection:[]};
-    const ref=dates[dates.length-1], anchor=daily.get(ref);
+    const last=dates[dates.length-1];
+    let ref=last;
+    if(config.reference){
+      const requested=typeof config.reference==='number'?config.reference:Date.parse(config.reference+'T00:00:00Z')/1000;
+      if(!Number.isFinite(requested)||requested%DAY!==0)throw Error('Use a valid YYYY-MM-DD reference date');
+      ref=dates.filter(t=>t<=Math.min(requested,last)).at(-1);
+      if(ref==null||requested-ref>4*DAY)throw Error('No completed daily close at the requested reference date');
+    }
+    const anchor=daily.get(ref);
     const refDate=new Date(ref*1000),month=refDate.getUTCMonth(),day=refDate.getUTCDate(),refYear=refDate.getUTCFullYear();
     const previous=t=>{
       for(let d=0;d<=4;d++)if(daily.has(t-d*DAY))return {t:t-d*DAY,p:daily.get(t-d*DAY)};
@@ -49,7 +57,7 @@
       median.push({d,t:ref+d*DAY,pct:quant(values,.5),p10:quant(values,.1),p90:quant(values,.9)});
     }
     const actual=[];
-    for(let d=-back;d<=0;d++){
+    for(let d=-back;d<=Math.min(ahead,Math.floor((last-ref)/DAY));d++){
       const p=d===0?anchor:daily.get(ref+d*DAY);
       if(p!=null)actual.push({d,t:ref+d*DAY,pct:100*(p/anchor-1)});
     }
