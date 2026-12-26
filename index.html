@@ -238,6 +238,9 @@ body{--header:78px;background:var(--bg);padding-top:calc(env(safe-area-inset-top
 .season-year-pick{border:1px solid var(--y)!important;color:var(--y)!important;background:#101b28!important;padding:2px 6px!important;font-weight:700;font-size:11px!important;min-width:36px;border-radius:4px}
 .season-year-pick.off{opacity:.42;text-decoration:line-through}
 .season-year-pick:focus-visible{outline:2px solid white;outline-offset:2px}
+.season-align-controls{display:inline-flex;align-items:center;gap:3px;flex-wrap:wrap}
+.season-align-controls button{font-size:11px!important;color:#00e5ff!important;border:1px solid #36687a!important;padding:3px 6px!important}
+.season-warn{font-size:11px;color:#ffbd55;font-weight:600}
 </style>
 </head>
 <body>
@@ -2127,9 +2130,7 @@ async function indData() {
   }
   buildLegends(); legVals(); dirty = true;   // labels may show calculated status (TD Sequential)
 }
-async function applyInd() {buildInd();await indData();
- if(active('season')&&BARS.length&&!priceOnly)chart.timeScale().setVisibleLogicalRange({from:Math.max(0,BARS.length-Math.ceil((INS.season.back+20)*86400/G)),to:BARS.length+Math.ceil((INS.season.ahead+10+Math.max(0,INS.season.hOffset))*86400/G)});
-}
+async function applyInd() {buildInd();await indData();} // preserve current pan/zoom on settings edits
 
 /* Legends: name, live values and hide / settings / move / remove, at the top of each pane */
 let LEG = [];
@@ -2165,11 +2166,30 @@ function buildLegends() {
           const on=c['s_y'+(j+1)]!==false;
           const b=h('button',{className:'season-year-pick'+(on?'':' off'),textContent:String(y.year),
             title:(on?'Hide ':'Show ')+y.year+' historical trajectory',
-            onclick:e=>{e.stopPropagation();c['s_y'+(j+1)]=!on;saveInd();applyInd();}});
+            onclick:e=>{e.stopPropagation();c['s_y'+(j+1)]=!on;saveInd();buildLegends();dirty=true;}});
           b.style.setProperty('--y',c['c_y'+(j+1)]);b.setAttribute('aria-pressed',String(on));
           yearGroup.append(b);
         });
         kids.push(yearGroup);
+      }
+
+      if(k==='season'){
+        const controls=h('span',{className:'season-align-controls'});
+        const setShift=(key,delta)=>{
+          c[key]=+(Math.max(key==='hOffset'?-365:-90,Math.min(key==='hOffset'?365:200,(+c[key]||0)+delta)).toFixed(2));
+          saveInd();buildLegends();dirty=true;
+        };
+        controls.append(
+          btn('← 1d','Shift seasonal paths one day earlier',()=>setShift('hOffset',-1)),
+          btn('→ 1d','Shift seasonal paths one day later',()=>setShift('hOffset',1)),
+          btn('−0.5%','Move projection down 0.5%',()=>setShift('vOffset',-.5)),
+          btn('+0.5%','Move projection up 0.5%',()=>setShift('vOffset',.5)),
+          btn('Reset','Reset seasonal overlay alignment',()=>{
+            c.hOffset=0;c.vOffset=0;saveInd();buildLegends();dirty=true;
+          })
+        );
+        kids.push(controls);
+        if(seasonOverlayStatus&&!seasonOverlayState)kids.push(h('span',{className:'season-warn',textContent:seasonOverlayStatus}));
       }
       kids.push(eye,gear);
       if (!T.overlay) kids.push(btn('&#8943;', 'Move / merge pane', b => {
