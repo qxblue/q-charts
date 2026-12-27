@@ -517,10 +517,10 @@ async function fetchCoinbase(code, from, g, prog, until) {   // until: optional 
   }
   return out;
 }
-async function fetchYahoo(code, from, iv) {
+async function fetchYahoo(code, from, iv, until = Math.floor(Date.now() / 1000)) {
   const w = localStorage.getItem(WK);
   if (!w) throw new Error('set Worker URL first');
-  const r = await fetch(`${w}?symbol=${encodeURIComponent(code)}&p1=${from}&p2=${Math.floor(Date.now() / 1000)}&i=${iv}`,{signal:AbortSignal.timeout(25000)});
+  const r = await fetch(`${w}?symbol=${encodeURIComponent(code)}&p1=${from}&p2=${until}&i=${iv}`,{signal:AbortSignal.timeout(25000)});
   if (!r.ok) throw new Error('Worker ' + r.status);
   const res = (await r.json())?.chart?.result?.[0];
   if (!res?.timestamp?.length) throw Error('No price history returned for '+code);
@@ -1922,7 +1922,7 @@ ITYPES.season = {
 const crossColors=['#00e5ff','#ff65ed','#ffd400','#00ef9b','#ff9138','#ff5070','#a88aff','#76baff'];
 ITYPES.crossasset={
  long:'Cross-Asset Trajectory',overlay:true,
- def:{on:false,vals:false,back:30,referenceDate:'',opacity:40,hOffset:0,vOffset:0,median:false,
+ def:{on:false,vals:false,back:30,referenceDate:'',opacity:65,hOffset:0,vOffset:0,median:false,
  ...Object.fromEntries(SYMS.flatMap((a,i)=>[['s_'+a.id,['ETH','SOL','XAU','SPX','NDX','DXY'].includes(a.id)],['c_'+a.id,crossColors[i%crossColors.length]],['h_'+a.id,0],['v_'+a.id,0],['inv_'+a.id,false]]))},
  name:c=>'Cross-Asset · D−'+c.back+' → D0 · '+c.hOffset+'d / '+c.vOffset+'%',
  plots:()=>[],calc:()=>({}),
@@ -2166,12 +2166,66 @@ function crossStats(base,rows,start,ref){
  if(x.length>=3){const mx=mean(x),my=mean(y),dx=x.map(v=>v-mx),dy=y.map(v=>v-my),den=Math.sqrt(dx.reduce((s,v)=>s+v*v,0)*dy.reduce((s,v)=>s+v*v,0));if(den)corr=dx.reduce((s,v,i)=>s+v*dy[i],0)/den}
  const w=rows.filter(b=>b.t>=start&&b.t<=ref);return {corr,n:x.length,ret:w.length>1?100*(w.at(-1).c/w[0].c-1):null};
 }
+// Refresh only the requested daily window; never alter primary history or sync metadata.
+const crossRequests=new Map();
+function crossWindow(rows,start,ref){
+ const w=crossDaily(rows,ref).filter(b=>b.t>=start),last=w.at(-1);
+ const ready=w.length>=2&&ref-last.t<=4*86400;
+ return {rows:w,last,ready,complete:ready&&w[0].t<=start+7*86400};
+}
+async function crossRefresh(a,start,ref,force=false){
+ const k=a.id+'|'+start+'|'+ref,prev=crossRequests.get(k);
+ if(!force&&prev&&Date.now()-prev.at<5*60*1000)return prev.promise;
+ const promise=(async()=>{
+   try{
+     const rows=await (a.src==='y'?fetchYahoo(a.code,start,'1d',ref+86400):fetchCoinbase(a.code,start,86400,null,ref));
+     return {rows:crossDaily(rows,ref),error:rows.length?'':'No daily prices returned'};
+   }catch(e){return {rows:[],error:e.message||String(e)}}
+ })();
+ crossRequests.set(k,{at:Date.now(),promise});
+ if(crossRequests.size>100)crossRequests.delete(crossRequests.keys().next().value);
+ return promise;
+}
+function crossAssetResult(a,base,rows,start,ref,error=''){
+ const w=crossWindow(rows,start,ref),last=w.last;
+ return {id:a.id,last:last?.t,points:w.ready?w.rows.map(b=>({t:b.t,r:b.c/last.c})):[],error,
+  ...crossStats(base,w.rows,start,ref)};
+}
+async function crossLoad(o,symbol,stillCurrent,force=false){
+ const cut=Math.floor(Date.now()/86400000)*86400-1;
+ const requested=o.referenceDate?Date.parse(String(o.referenceDate).trim()+'T00:00:00Z')/1000:cut;
+ const base=crossDaily(await getBars(key(symbol,'1D')),cut);
+ const anchor=base.filter(b=>b.t<=requested).at(-1);
+ const assets=SYMS.filter(a=>a.id!==symbol);
+ const start=anchor?anchor.t-Math.max(7,Math.min(365,+o.back||30))*86400:0;
+ const cached=new Map();
+ await Promise.all(assets.map(async a=>cached.set(a.id,anchor?await getBars(key(a.id,'1D'),start):[])));
+ const results=assets.map(a=>crossAssetResult(a,base,cached.get(a.id),start,anchor?.t));
+ const state={symbol,anchor:anchor?.c,ref:anchor?.t,assets:results,loading:false};
+ if(!stillCurrent())return null;
+ const publish=()=>{if(stillCurrent()){IDATA.crossasset=state;buildLegends();dirty=true}};
+ if(!anchor){publish();return state}
+ const pending=assets.filter(a=>o['s_'+a.id]&&(force||!crossWindow(cached.get(a.id),start,anchor.t).complete));
+ state.loading=pending.length>0;publish();
+ for(let i=0;i<pending.length&&stillCurrent();i+=3){
+  await Promise.all(pending.slice(i,i+3).map(async a=>{
+   const fresh=await crossRefresh(a,start,anchor.t,force);
+   if(!stillCurrent())return;
+   const byTime=new Map(cached.get(a.id).map(b=>[b.t,b]));
+   for(const b of fresh.rows)byTime.set(b.t,b);
+   results[results.findIndex(r=>r.id===a.id)]=crossAssetResult(a,base,[...byTime.values()],start,anchor.t,fresh.error);
+   publish();
+  }));
+ }
+ if(!stillCurrent())return null;
+ state.loading=false;publish();return state;
+}
 function paintCrossAsset(ctx){
  const d=IDATA.crossasset,o=INS.crossasset;if(!d?.anchor||!RT.crossasset||o.hide||priceOnly||!T.length||d.symbol!==cur)return;
- const plot=(points,color,alpha,shift,vertical)=>{ctx.save();ctx.strokeStyle=color;ctx.globalAlpha=alpha;ctx.lineWidth=1.8;ctx.beginPath();let prev=null;
- for(const p of points){const x=GM.x0+tToL(p.t+shift*86400)*GM.sp,y=act().priceToCoordinate(d.anchor*p.r*(1+vertical/100));if(!Number.isFinite(x)||!Number.isFinite(y)){prev=null;continue}if(!prev||p.t-prev>4*86400)ctx.moveTo(x,y);else ctx.lineTo(x,y);prev=p.t}ctx.stroke();ctx.restore()};
+ const plot=(points,color,alpha,shift,vertical)=>{ctx.save();ctx.strokeStyle=color;ctx.globalAlpha=alpha;ctx.lineWidth=2.2;ctx.lineJoin='round';ctx.lineCap='round';ctx.setLineDash([]);ctx.beginPath();let prev=null;
+ for(const p of points){const x=GM.x0+tToL(p.t+shift*86400)*GM.sp,y=act().priceToCoordinate(d.anchor*p.r*(1+vertical/100));if(!Number.isFinite(x)||!Number.isFinite(y)){prev=null;continue}if(prev===null||p.t-prev>4*86400)ctx.moveTo(x,y);else ctx.lineTo(x,y);prev=p.t}ctx.stroke();ctx.restore()};
  const composite=new Map();
- for(const a of d.assets){if(!o['s_'+a.id]||!a.points.length)continue;const points=a.points.map(p=>({t:p.t,r:o['inv_'+a.id]?1/p.r:p.r}));plot(points,o['c_'+a.id],Math.max(0,Math.min(1,o.opacity/100)),(+o.hOffset||0)+(+o['h_'+a.id]||0),Math.max(-99,(+o.vOffset||0)+(+o['v_'+a.id]||0)));for(const p of points){if(!composite.has(p.t))composite.set(p.t,[]);composite.get(p.t).push(p.r)}}
+ for(const a of d.assets){if(!o['s_'+a.id]||!a.points.length)continue;const points=a.points.map(p=>({t:p.t,r:o['inv_'+a.id]?1/p.r:p.r}));plot(points,o['c_'+a.id],Math.max(0,Math.min(1,(Number.isFinite(+o.opacity)?+o.opacity:65)/100)),(+o.hOffset||0)+(+o['h_'+a.id]||0),Math.max(-99,(+o.vOffset||0)+(+o['v_'+a.id]||0)));for(const p of points){if(!composite.has(p.t))composite.set(p.t,[]);composite.get(p.t).push(p.r)}}
  if(o.median){const pts=[...composite].sort((a,b)=>a[0]-b[0]).map(([t,v])=>{v.sort((a,b)=>a-b);return {t,r:(v[Math.floor((v.length-1)/2)]+v[Math.floor(v.length/2)])/2}});plot(pts,'#ffffff',.85,+o.hOffset||0,+o.vOffset||0)}
 }
 const tmOf = b => INTRA.includes(tf) ? b.t - TZ : b.t;
@@ -2180,22 +2234,16 @@ function putData(s, arr, cols) {   // cols: optional per-bar colours (histograms
     : cols && cols[i] ? {time: tmOf(BARS[i]), value: v, color: cols[i]} : {time: tmOf(BARS[i]), value: v}).filter(Boolean) : [];
   s.setData(d); LAST.set(s, d.length ? d[d.length - 1].value : null);
 }
-async function indData() {
+async function indData(refreshCross=false) {
   const version=++indicatorVersion, mine = BARS, x = liveCtx();
   if(!RT.season||priceOnly||INS.season.hide){seasonOverlayState=null;if(seasonTimeAxis)seasonTimeAxis.setData([]);}
   for (const k in RT) {
     if(k==='crossasset'){
-      const o=INS[k],symbol=cur,cut=Math.floor(Date.now()/86400000)*86400-1;
-      const base=crossDaily(await getBars(key(symbol,'1D')),cut);
-      const requested=o.referenceDate?Date.parse(o.referenceDate+'T00:00:00Z')/1000:cut;
-      const anchor=base.filter(b=>b.t<=requested).at(-1);
-      const assets=await Promise.all(SYMS.filter(a=>a.id!==symbol).map(async a=>{
-        const rows=anchor?crossDaily(await getBars(key(a.id,'1D'),anchor.t-370*86400),anchor.t):[];
-        const last=rows.at(-1),start=anchor?anchor.t-Math.max(7,Math.min(365,+o.back||30))*86400:0;
-        return {id:a.id,last:last?.t,points:last&&anchor&&anchor.t-last.t<=4*86400?rows.filter(b=>b.t>=start).map(b=>({t:b.t,r:b.c/last.c})):[],...crossStats(base,rows,start,anchor?.t)};
-      }));
-      if(version!==indicatorVersion||BARS!==mine||!RT[k])return;
-      IDATA[k]={symbol,anchor:anchor?.c,ref:anchor?.t,assets};continue;
+      const symbol=cur,stillCurrent=()=>version===indicatorVersion&&BARS===mine&&!!RT[k]&&symbol===cur;
+      try{await crossLoad(INS[k],symbol,stillCurrent,refreshCross)}
+      catch(e){if(stillCurrent()){IDATA[k]={symbol,assets:[],error:e.message||String(e)};reportErr(e)}}
+      if(!stillCurrent())return;
+      continue;
     }
     if(k==='season'){
       // Do not call ordinary indicator putData: the series deliberately contains no extra time points.
@@ -2257,12 +2305,19 @@ function buildLegends() {
       const del = btn('&#10005;', 'Remove', () => { c.on = false; saveInd(); applyInd(); });
       const kids = [h('span', {className: 'nm', textContent: T.name(c)}), ...vals.map(v => v.span)];
       if(k==='crossasset'){
-        const d=IDATA[k],group=h('span',{className:'season-year-picks'});
-        for(const a of d?.assets||[]){const on=!!c['s_'+a.id],b=h('button',{className:'season-year-pick'+(on?'':' off'),textContent:(on?'✓ ':'○ ')+a.id,title:a.points.length?('Last close '+new Date(a.last*1000).toISOString().slice(0,10)+' · return '+(a.ret?.toFixed(2)??'—')+'% · correlation '+(a.corr?.toFixed(2)??'—')+' (n='+a.n+')'):'No recent data',onclick:e=>{e.stopPropagation();c['s_'+a.id]=!on;saveInd();buildLegends();dirty=true;}});b.style.setProperty('--y',c['c_'+a.id]);b.setAttribute('aria-pressed',String(on));group.append(b)}
+        const d=IDATA[k],group=h('span',{className:'season-year-picks'}),selected=SYMS.filter(a=>a.id!==cur&&c['s_'+a.id]);
+        const ready=selected.filter(a=>d?.assets?.find(r=>r.id===a.id)?.points.length>=2).length;
+        const status=d?.error?'Data error':d?.loading?'Loading '+ready+'/'+selected.length:!d?'Loading…':!d.anchor?'No D0 data':!selected.length?'Select assets':ready+'/'+selected.length+' ready';
+        group.prepend(h('span',{className:'season-year-count',textContent:status,title:d?.error||(!ready&&selected.length?'No comparison curves available. Tap Refresh. Yahoo assets require the Worker URL in Settings.':'Daily comparison coverage')}));
+        for(const a of SYMS.filter(a=>a.id!==cur)){
+          const r=d?.assets?.find(x=>x.id===a.id),on=!!c['s_'+a.id],has=!!r?.points?.length;
+          const title=has?('Last close '+new Date(r.last*1000).toISOString().slice(0,10)+' · return '+(r.ret?.toFixed(2)??'—')+'% · correlation '+(r.corr?.toFixed(2)??'—')+' (n='+r.n+')'):(r?.error||'No recent daily data');
+          const b=h('button',{className:'season-year-pick'+(on?'':' off'),textContent:(on?(has?'✓ ':'! '):'○ ')+a.id,title,onclick:e=>{e.stopPropagation();c['s_'+a.id]=!on;saveInd();buildLegends();dirty=true;if(!on&&!has)indData().catch(reportErr)}});
+          b.style.setProperty('--y',c['c_'+a.id]);b.setAttribute('aria-pressed',String(on));group.append(b);
+        }
         kids.push(group);
         const shift=(key,delta)=>{c[key]=Math.max(key==='hOffset'?-365:-90,Math.min(key==='hOffset'?365:200,+(+c[key]+delta).toFixed(2)));saveInd();buildLegends();dirty=true};
-        kids.push(btn('−1d','Earlier',()=>shift('hOffset',-1)),btn('+1d','Later',()=>shift('hOffset',1)),btn('−0.5%','Down',()=>shift('vOffset',-.5)),btn('+0.5%','Up',()=>shift('vOffset',.5)),btn('Fit ↔','Fit comparison window',()=>{if(d?.ref&&T.length)chart.timeScale().setVisibleLogicalRange({from:tToL(d.ref-(+c.back||30)*86400)-2,to:tToL(d.ref)+3})}),btn('Reset','Reset global offsets',()=>{c.hOffset=c.vOffset=0;saveInd();buildLegends();dirty=true}));
-        if(!d?.anchor)kids.push(h('span',{textContent:'No daily data for reference'}));
+        kids.push(btn('↻','Refresh selected daily histories',()=>indData(true).catch(reportErr)),btn('−1d','Earlier',()=>shift('hOffset',-1)),btn('+1d','Later',()=>shift('hOffset',1)),btn('−0.5%','Down',()=>shift('vOffset',-.5)),btn('+0.5%','Up',()=>shift('vOffset',.5)),btn('Fit ↔','Fit comparison window',()=>{if(d?.ref&&BARS.length){const shifts=selected.map(a=>(+c.hOffset||0)+(+c['h_'+a.id]||0));const lo=Math.min(0,...shifts),hi=Math.max(0,...shifts);chart.timeScale().setVisibleLogicalRange({from:tToL(d.ref-((+c.back||30)-lo)*86400)-2,to:tToL(d.ref+hi*86400)+3})}}),btn('Reset','Reset global offsets and opacity',()=>{c.hOffset=c.vOffset=0;c.opacity=65;saveInd();buildLegends();dirty=true}));
       }
       if(k==='season' && IDATA.season?.years?.length){
         const yearGroup=h('span',{className:'season-year-picks'});

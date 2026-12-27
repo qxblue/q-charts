@@ -178,3 +178,41 @@ test('moving averages, RSI, Stoch RSI and MACD match independent reference value
   assert.deepEqual([...rsiOf([],14)],[]);
   assert.equal(stochOf([1,null,3],3)[2],null);
 });
+
+test('cross-asset loads only selected missing daily histories, preserves valid cached curves and reports failures',async()=>{
+ const end=Date.UTC(2025,0,31)/1000, start=end-30*day;
+ const rows=Array.from({length:31},(_,i)=>({t:start+i*day,c:100+i}));
+ const symbols=[{id:'BTC',src:'c'},{id:'ETH',src:'c',code:'ETH-USD'},{id:'NDX',src:'y',code:'^NDX'},{id:'SOL',src:'c',code:'SOL-USD'},{id:'XAU',src:'y'}];
+ const cache={'BTC|1D':rows,'ETH|1D':rows,'NDX|1D':rows.slice(0,5)};
+ const calls=[],IDATA={},published=[];
+ const {crossLoad}=runInNewContext(section('function crossDaily(', 'function paintCrossAsset')+'\n({crossLoad})',{
+   getBars:async k=>cache[k]||[],key:(id,tf)=>id+'|'+tf,SYMS:symbols,IDATA,dirty:false,
+   buildLegends:()=>published.push(IDATA.crossasset.loading),
+   fetchYahoo:async(code,from,interval,until)=>{calls.push([code,from,interval,until]);return rows},
+   fetchCoinbase:async code=>{calls.push([code]);throw Error('offline')}
+ });
+ const result=await crossLoad({back:30,referenceDate:'2025-01-31',s_ETH:true,s_NDX:true,s_SOL:true},'BTC',()=>true);
+ assert.equal(result.anchor,130);
+ assert.equal(result.assets.find(a=>a.id==='ETH').points.length,31);
+ assert.equal(result.assets.find(a=>a.id==='NDX').points.at(-1).r,1);
+ assert.equal(result.assets.find(a=>a.id==='SOL').error,'offline');
+ assert.equal(result.assets.find(a=>a.id==='XAU').points.length,0);
+ assert.deepEqual(calls,[['^NDX',start,'1d',end+day],['SOL-USD']]);
+ assert.equal(published[0],true);
+ assert.equal(published.at(-1),false);
+ assert.equal(cache['NDX|1D'].length,5);
+});
+test('cross-asset draws rebased daily data at chart coordinates and skips stale histories',()=>{
+ const end=30*day,rows=[{t:end-day,c:90},{t:end,c:100}];
+ const paths=[];
+ const ctx={save(){},restore(){},setLineDash(){},beginPath(){},moveTo(x,y){paths.push(['M',x,y])},lineTo(x,y){paths.push(['L',x,y])},stroke(){}};
+ const IDATA={crossasset:{anchor:50000,symbol:'BTC',assets:[]}};
+ const {crossAssetResult,paintCrossAsset}=runInNewContext(section('function crossDaily(', 'const tmOf')+'\n({crossAssetResult,paintCrossAsset})',{
+   IDATA,INS:{crossasset:{s_ETH:true,c_ETH:'#00ff00',opacity:65}},RT:{crossasset:{}},priceOnly:false,T:[1],cur:'BTC',GM:{x0:0,sp:1},tToL:t=>t/day,act:()=>({priceToCoordinate:p=>p/1000})
+ });
+ const item=crossAssetResult({id:'ETH'},rows,rows,0,end);
+ IDATA.crossasset.assets=[item];
+ paintCrossAsset(ctx);
+ assert.deepEqual(paths,[['M',29,45],['L',30,50]]);
+ assert.equal(crossAssetResult({id:'ETH'},rows,rows,0,end+5*day).points.length,0);
+});
