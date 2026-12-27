@@ -2069,7 +2069,7 @@ let seasonTimeAxis=null;
 function seasonExtendAxis(){
  if(!seasonTimeAxis)seasonTimeAxis=chart.addSeries(LC.LineSeries,{
    color:'rgba(0,0,0,0)',lineWidth:1,priceScaleId:'right',priceLineVisible:false,
-   lastValueVisible:false,crosshairMarkerVisible:false,visible:false
+   lastValueVisible:false,crosshairMarkerVisible:false,visible:true
  },0);
  if(!seasonOverlayState||!active('season')||priceOnly||INS.season.hide||!BARS.length){
    seasonTimeAxis.setData([]);return;
