@@ -60,3 +60,23 @@ test('visual offsets cannot mutate the computed raw forecast',()=>{
 test('invalid reference date is rejected rather than silently using latest',()=>{
   assert.throws(()=>calculate(fixture(),{reference:'invalid-date'}),/valid YYYY-MM-DD/);
 });
+
+test('chart overlay uses whitespace future dates rather than synthetic price candles',()=>{
+ const fs=require('node:fs'),path=require('node:path');
+ const html=fs.readFileSync(path.join(__dirname,'../index.html'),'utf8');
+ assert.match(html,/function seasonExtendAxis\(/);
+ assert.match(html,/times\.push\(\{time:t\}\)/);
+ assert.match(html,/seasonTimeAxis\.setData\(times\)/);
+ assert.match(html,/function seasonFitWindow\(/);
+ assert.match(html,/btn\('Fit ↔'/);
+});
+test('negative day alignment is adjustable without changing frozen source trajectories',()=>{
+ const rows=fixture();
+ const a=calculate(rows,{back:14,ahead:30,years:5,hOffset:0});
+ const b=calculate(rows,{back:14,ahead:30,years:5,hOffset:-14});
+ assert.deepEqual(a,b);
+ const html=require('node:fs').readFileSync(require('node:path').join(__dirname,'../index.html'),'utf8');
+ assert.match(html,/btn\('−1d'/);
+ assert.match(html,/setShift\('hOffset',-1\)/);
+ assert.match(html,/Math\.trunc\(Number\(opt\.hOffset\)\|\|0\)\*86400/);
+});
