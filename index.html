@@ -1897,7 +1897,7 @@ ITYPES.macd = {
 ITYPES.season = {
  long:'Seasonal Trajectory',overlay:true,
  def:{on:false,vals:false,back:14,ahead:30,years:5,referenceDate:'',hOffset:0,vOffset:0,
- s_actual:true,s_median:true,s_proj:true,
+ s_actual:false,s_median:true,s_proj:true,
  c_actual:'#ffffff',c_median:'#ffdf00',c_proj:'#00e5ff',
  ...Object.fromEntries(Array.from({length:10},(_,i)=>['s_y'+(i+1),true])),
  ...Object.fromEntries(Array.from({length:10},(_,i)=>['c_y'+(i+1),QSeasonalIndicator.COLORS[i]]))},
@@ -2064,33 +2064,47 @@ let seasonOverlayStatus='';
 const seasonShift = (p,c,anchor)=>anchor*(1+p.pct/100)*(1+Number(c.vOffset||0)/100);
 function paintSeasonality(c){
  if(!seasonOverlayState||!active('season')||priceOnly||INS.season.hide||!T.length)return;
- const s=seasonOverlayState, opt=INS.season, shift=Math.trunc(Number(opt.hOffset)||0)*86400;
+ const s=seasonOverlayState,opt=INS.season,dayShift=Math.trunc(Number(opt.hOffset)||0);
+ const shift=dayShift*86400;
+ // The x coordinate is taken from the chart's current logical time scale. It works for
+ // 1D, 3D, weekly and intraday; offsets are UTC calendar days, not chart bars.
  const x=t=>GM.x0+tToL(t+shift)*GM.sp;
  const y=p=>act().priceToCoordinate(seasonShift(p,opt,s.anchor));
- const plot=(points,col,w,dash)=>{
-  c.save();c.strokeStyle=col;c.lineWidth=w;c.lineJoin='round';c.lineCap='round';c.setLineDash(dash);c.beginPath();
+ const plot=(points,col,w,dash,alpha=1)=>{
+  c.save();c.strokeStyle=col;c.globalAlpha=alpha;c.lineWidth=w;c.lineJoin='round';c.lineCap='round';c.setLineDash(dash);c.beginPath();
   let open=false,count=0;
+  const flush=()=>{if(count>1)c.stroke();c.beginPath();open=false;count=0};
   for(const p of points){
-   if(!Number.isFinite(p.pct)){open=false;continue}
+   if(!Number.isFinite(p.pct)){flush();continue}
    const xx=x(p.t),yy=y(p);
-   if(!Number.isFinite(xx)||!Number.isFinite(yy)){open=false;continue}
+   if(!Number.isFinite(xx)||!Number.isFinite(yy)){flush();continue}
    if(!open)c.moveTo(xx,yy);else c.lineTo(xx,yy);
    open=true;count++;
   }
-  if(count>1)c.stroke();
-  c.restore();
+  flush();c.restore();
  };
- if(opt.s_median!==false)plot(s.median,'#ffdf00',2.4,[7,4]);
+ // This canvas is over the candle renderer. Use low opacity for historical traces
+ // so they do not obscure the real market; retain a strong dashed forward projection.
  for(let i=0;i<s.years.length;i++)if(opt['s_y'+(i+1)]!==false)
-   plot(s.years[i].points,opt['c_y'+(i+1)]||QSeasonalIndicator.COLORS[i],2,[]);
- if(opt.s_actual!==false)plot(s.actual,opt.c_actual||'#ffffff',3,[]);
- if(opt.s_proj!==false)plot(s.projection,opt.c_proj||'#00e5ff',3.6,[9,5]);
- // Mark the shifted anchor location, including a visual indication of manual vertical displacement.
- const zero={pct:0},xx=x(s.reference),yy=y(zero);
+   plot(s.years[i].points,opt['c_y'+(i+1)]||QSeasonalIndicator.COLORS[i],1.7,[],.35);
+ if(opt.s_median!==false)plot(s.median,'#ffdf00',2,[5,6],.58);
+ if(opt.s_actual!==false)plot(s.actual,opt.c_actual||'#ffffff',1.8,[2,5],.40);
+ if(opt.s_proj!==false){
+   plot(s.projection,opt.c_proj||'#00e5ff',3.3,[10,5],.95);
+   const endpoint=s.projection.at(-1),xx=endpoint?x(endpoint.t):null,yy=endpoint?y(endpoint):null;
+   if(Number.isFinite(xx)&&Number.isFinite(yy)){
+     c.save();c.fillStyle=opt.c_proj||'#00e5ff';c.globalAlpha=.95;
+     c.beginPath();c.arc(xx,yy,4.5,0,Math.PI*2);c.fill();c.restore();
+   }
+ }
+ // A visible D0 marker at the effective shifted reference date.
+ const xx=x(s.reference),yy=y({pct:0});
  if(Number.isFinite(xx)&&Number.isFinite(yy)){
-  c.save();c.strokeStyle='#ffffff';c.fillStyle='#061220';c.lineWidth=2;c.beginPath();c.arc(xx,yy,4,0,Math.PI*2);c.fill();c.stroke();c.restore();
+  c.save();c.strokeStyle='#00e5ff';c.fillStyle='#061220';c.lineWidth=2;
+  c.beginPath();c.arc(xx,yy,5,0,Math.PI*2);c.fill();c.stroke();c.restore();
  }
 }
+
 const tmOf = b => INTRA.includes(tf) ? b.t - TZ : b.t;
 function putData(s, arr, cols) {   // cols: optional per-bar colours (histograms)
   const d = arr ? arr.map((v, i) => v == null || !isFinite(v) || !BARS[i] ? null
