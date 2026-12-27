@@ -127,6 +127,8 @@ body.draw #dt{display:flex}
 #ainfo{white-space:pre-line;font-variant-numeric:tabular-nums}
 #side{position:fixed;z-index:20;top:0;bottom:0;left:0;width:min(320px,88vw);background:var(--panel);border-right:1px solid var(--line);display:flex;flex-direction:column;padding:calc(env(safe-area-inset-top,0px) + 58px) 12px calc(env(safe-area-inset-bottom,0px) + 12px);transform:translateX(-100%);transition:transform .2s}
 body.open #side{transform:none}
+#dataAsOf{position:absolute;top:calc(env(safe-area-inset-top,0px) + 8px);left:60px;right:8px;height:40px;display:flex;align-items:center;gap:6px;white-space:nowrap;font-size:clamp(11px,3.5vw,14px);color:var(--mute);font-variant-numeric:tabular-nums}
+#dataAsOf time{color:var(--tx);font-weight:600}
 #sc{flex:1;min-height:0;overflow-y:auto}
 h3{margin:14px 0 6px;font-size:11px;letter-spacing:.08em;text-transform:uppercase;color:var(--mute)}
 h3:first-child{margin-top:0}
@@ -298,6 +300,7 @@ body{--header:78px;background:var(--bg);padding-top:calc(env(safe-area-inset-top
 </div>
 <div id="pop"></div>
 <aside id="side">
+  <div id="dataAsOf" title="Latest available daily bar date across assets (UTC)">Data as of: <time id="dataAsOfDate">—</time></div>
   <div id="sc">
     <a href="dashboard.html" style="display:block;color:var(--acc);padding:10px 0;text-decoration:none;font-weight:600">Dashboard ↗</a>
     <a href="compare.html" style="display:block;color:var(--acc);padding:10px 0;text-decoration:none;font-weight:600">Compare assets ↗</a>
@@ -2963,16 +2966,24 @@ async function dataInfo() {
 
 /* ---------- Sidebar quotes: latest 1D close and change vs previous 1D close ---------- */
 async function quotes() {
+  let latest=null;
   const t0 = Math.floor(Date.now() / 1000) - 30 * 86400;
   for (const s of SYMS) {
     const el = document.querySelector('#syms button[data-id="' + s.id + '"]');
     if (!el) continue;
-    const b = await getBars(key(s.id, '1D'), t0), a = b[b.length - 1], p = b[b.length - 2];
+    let b = await getBars(key(s.id, '1D'), t0);
+    if(!b.length)b=await getBars(key(s.id,'1D'));
+    const a = b[b.length - 1], p = b[b.length - 2];
+    if(a && Number.isFinite(a.t))latest=latest===null?a.t:Math.max(latest,a.t);
+    el.title=a?'Daily data as of '+new Date(a.t*1000).toISOString().slice(0,10)+' UTC':'No daily data';
     const d = a && p ? (a.c / p.c - 1) * 100 : null, c = el.querySelector('.c');
     el.querySelector('.p').textContent = a ? a.c.toLocaleString(undefined, {maximumFractionDigits: 2}) : '';
     c.textContent = d == null ? '' : (d >= 0 ? '+' : '') + d.toFixed(2) + '%';
     c.className = 'c ' + (d == null ? '' : d >= 0 ? 'up' : 'dn');
   }
+  const date=$('dataAsOfDate');
+  if(latest===null){date.textContent='—';date.removeAttribute('datetime');}
+  else{const iso=new Date(latest*1000).toISOString().slice(0,10);date.dateTime=iso;date.textContent=iso.split('-').reverse().join('.');}
 }
 
 /* ---------- Symbol list with custom order ---------- */
