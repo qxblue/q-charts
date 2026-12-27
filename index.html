@@ -1480,6 +1480,7 @@ async function show() {
   // number across all series, so stale points would put "the latest bars" in the wrong place (and jump once replaced).
   for (const k in RT) for (const id in RT[k].s) RT[k].s[id].setData([]);
   seasonOverlayState=null;
+  if(seasonTimeAxis)seasonTimeAxis.setData([]);
   candle.setData(useLine ? [] : data);
   line.setData(useLine ? data.map(d => ({time: d.time, value: d.close})) : []);
   T = bars.map(b => b.t); BARS = bars; G = GS[tf]; draft = null; drag = null;
@@ -2061,6 +2062,42 @@ function buildInd() {
 // Daily overlay values are drawn in render(); no extra Lightweight Charts time points or price series.
 let seasonOverlayState=null;
 let seasonOverlayStatus='';
+let seasonTimeAxis=null;
+// Whitespace-only future chart points: they reserve dates, never add fabricated OHLC data.
+function seasonExtendAxis(){
+ if(!seasonTimeAxis)seasonTimeAxis=chart.addSeries(LC.LineSeries,{
+   color:'rgba(0,0,0,0)',lineWidth:1,priceScaleId:'right',priceLineVisible:false,
+   lastValueVisible:false,crosshairMarkerVisible:false,visible:false
+ },0);
+ if(!seasonOverlayState||!active('season')||priceOnly||INS.season.hide||!BARS.length){
+   seasonTimeAxis.setData([]);return;
+ }
+ const opt=INS.season,shift=Math.trunc(Number(opt.hOffset)||0)*86400;
+ const last=BARS.at(-1).t,target=seasonOverlayState.reference+opt.ahead*86400+shift+5*86400;
+ const times=[];
+ if(tf==='1M'){
+   let d=new Date(last*1000),i=0;
+   while(i++<18){
+     const n=Date.UTC(d.getUTCFullYear(),d.getUTCMonth()+1,1)/1000;
+     if(n>target)break;
+     times.push({time:n});d=new Date(n*1000);
+   }
+ }else{
+   const step=GS[tf]||86400;
+   for(let t=last+step;t<=target&&times.length<10000;t+=step)times.push({time:t});
+ }
+ // These are calendar whitespace, not real price samples.
+ seasonTimeAxis.setData(times);
+}
+function seasonFitWindow(){
+ if(!seasonOverlayState||!BARS.length)return;
+ const s=seasonOverlayState,shift=Math.trunc(Number(INS.season.hOffset)||0)*86400;
+ const begin=tToL(s.reference+(shift/86400-s.back-4)*86400);
+ const end=tToL(s.reference+(shift/86400+s.ahead+5)*86400);
+ if(Number.isFinite(begin)&&Number.isFinite(end)&&end>begin)
+   chart.timeScale().setVisibleLogicalRange({from:Math.max(-2,begin),to:end});
+}
+
 const seasonShift = (p,c,anchor)=>anchor*(1+p.pct/100)*(1+Number(c.vOffset||0)/100);
 function paintSeasonality(c){
  if(!seasonOverlayState||!active('season')||priceOnly||INS.season.hide||!T.length)return;
@@ -2113,7 +2150,7 @@ function putData(s, arr, cols) {   // cols: optional per-bar colours (histograms
 }
 async function indData() {
   const version=++indicatorVersion, mine = BARS, x = liveCtx();
-  if(!RT.season||priceOnly||INS.season.hide)seasonOverlayState=null;
+  if(!RT.season||priceOnly||INS.season.hide){seasonOverlayState=null;if(seasonTimeAxis)seasonTimeAxis.setData([]);}
   for (const k in RT) {
     if(k==='season'){
       // Do not call ordinary indicator putData: the series deliberately contains no extra time points.
@@ -2133,7 +2170,7 @@ async function indData() {
         IDATA.season={years:[]};
         console.warn(seasonOverlayStatus);
       }
-      dirty=true;
+      seasonExtendAxis();dirty=true;
       continue;
     }
     let d = {};
@@ -2191,15 +2228,16 @@ function buildLegends() {
         const controls=h('span',{className:'season-align-controls'});
         const setShift=(key,delta)=>{
           c[key]=+(Math.max(key==='hOffset'?-365:-90,Math.min(key==='hOffset'?365:200,(+c[key]||0)+delta)).toFixed(2));
-          saveInd();buildLegends();dirty=true;
+          saveInd();if(key==='hOffset')seasonExtendAxis();buildLegends();dirty=true;
         };
         controls.append(
           btn('← 1d','Shift seasonal paths one day earlier',()=>setShift('hOffset',-1)),
           btn('→ 1d','Shift seasonal paths one day later',()=>setShift('hOffset',1)),
           btn('−0.5%','Move projection down 0.5%',()=>setShift('vOffset',-.5)),
           btn('+0.5%','Move projection up 0.5%',()=>setShift('vOffset',.5)),
+          btn('Fit ↔','Fit entire seasonal observation and forward projection',()=>{seasonExtendAxis();requestAnimationFrame(()=>seasonFitWindow());}),
           btn('Reset','Reset seasonal overlay alignment',()=>{
-            c.hOffset=0;c.vOffset=0;saveInd();buildLegends();dirty=true;
+            c.hOffset=0;c.vOffset=0;saveInd();seasonExtendAxis();buildLegends();dirty=true;
           })
         );
         kids.push(controls);
@@ -2480,12 +2518,7 @@ $('fx').onclick = () => openPop($('fx'), p => {
       const c = INS[k]; c.on = !c.on;
       if (c.on) { c.hide = false; if (!ITYPES[k].overlay) c.pane = panesOrder().length + 1; }   // a new oscillator opens in a new pane at the bottom
       saveInd(); const done=applyInd(); closePop();
-      if(k==='season'&&c.on)done.then(()=>{
-        if(!active('season')||!BARS.length||priceOnly)return;
-        const left=Math.max(0,BARS.length-Math.ceil((INS.season.back+20)*86400/G));
-        const right=BARS.length+Math.ceil((INS.season.ahead+10+Math.max(0,INS.season.hOffset))*86400/G);
-        chart.timeScale().setVisibleLogicalRange({from:left,to:right});
-      }).catch(reportErr); }},
+      if(k==='season'&&c.on)done.then(()=>requestAnimationFrame(()=>seasonFitWindow())).catch(reportErr); }},
     h('span', {className: 'ck', textContent: INS[k].on ? '✓' : ''}), ITYPES[k].long));
   p.append(h('div', {className: 'ttl', textContent: 'Indicators'}), l);
 });
